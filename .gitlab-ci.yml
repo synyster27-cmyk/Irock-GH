@@ -1,0 +1,13 @@
+image: gradle:8.9-jdk17
+
+before_script:
+  - gradle wrapper --no-daemon
+
+build_debug_apk:
+  stage: build
+  script:
+    - ./gradlew assembleDebug --no-daemon
+  artifacts:
+    paths:
+      - app/build/outputs/apk/debug/*.apk
+    expire_in: 1 week
