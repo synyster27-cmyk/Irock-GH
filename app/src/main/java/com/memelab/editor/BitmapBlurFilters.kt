@@ -34,7 +34,7 @@ object BitmapBlurFilters {
 
     /** Unsharp Mask: subtracts a Gaussian low-frequency image, then adds the detail back. */
     private fun unsharpMask(src: IntArray, w: Int, h: Int, strength: Float, detail: Int, k: Float): IntArray {
-        val radius = ((1 + ((detail.coerceIn(1, 100) - 1) * 19f / 99f)) * k).roundToInt().coerceIn(1, 20)
+        val radius = ((1 + ((detail.coerceIn(1, 100) - 1) * 19f / 99f)) * k).roundToInt().coerceIn(1, 160)
         val blurred = gaussian(src, w, h, radius)
         val out = IntArray(src.size)
         for (i in src.indices) {
@@ -53,7 +53,7 @@ object BitmapBlurFilters {
 
     /** Lens blur: a soft-focus disc around the canvas centre, with blur increasing away from focus. */
     private fun lens(src: IntArray, w: Int, h: Int, strength: Float, detail: Int, k: Float): IntArray {
-        val radius = ((2 + strength * 16f) * k).roundToInt().coerceIn(1, 18)
+        val radius = ((2 + strength * 16f) * k).roundToInt().coerceIn(1, 160)
         val blurred = gaussian(src, w, h, radius)
         val out = IntArray(src.size)
         val cx = (w - 1) / 2f; val cy = (h - 1) / 2f
@@ -61,7 +61,7 @@ object BitmapBlurFilters {
         val focusRadius = maxDist * (0.12f + detail.coerceIn(1, 100) / 100f * 0.55f)
         for (y in 0 until h) for (x in 0 until w) {
             val d = hypot(x - cx, y - cy)
-            val t = ((d - focusRadius) / (maxDist - focusRadius).coerceAtLeast(1f)).coerceIn(0f, 1f) * strength
+            val t = ((d - focusRadius) / (maxDist - focusRadius).coerceAtLeast(1f)).coerceIn(0f, 1f) * (0.5f + strength * 0.5f)
             val i = y * w + x
             out[i] = blend(src[i], blurred[i], t)
         }
@@ -70,7 +70,7 @@ object BitmapBlurFilters {
 
     /** Pixelates into square cells; detail controls cell size. */
     private fun mosaic(src: IntArray, w: Int, h: Int, strength: Float, detail: Int, k: Float): IntArray {
-        val cell = ((2 + (detail.coerceIn(1, 100) * 0.45f) + strength * 10f) * k).roundToInt().coerceIn(2, 58)
+        val cell = ((2 + (detail.coerceIn(1, 100) * 0.45f) + strength * 10f) * k).roundToInt().coerceIn(2, 400)
         val out = src.copyOf()
         var by = 0
         while (by < h) {
@@ -95,7 +95,7 @@ object BitmapBlurFilters {
     /** Frosted glass: deterministic fine displacement followed by a soft blur. */
     private fun frostedGlass(src: IntArray, w: Int, h: Int, strength: Float, detail: Int, k: Float): IntArray {
         val displaced = IntArray(src.size)
-        val amplitude = ((1 + detail.coerceIn(1, 100) / 18f * strength) * k).roundToInt().coerceIn(1, 7)
+        val amplitude = ((1 + detail.coerceIn(1, 100) / 18f * strength) * k).roundToInt().coerceIn(1, 60)
         for (y in 0 until h) for (x in 0 until w) {
             val hash = (x * 73856093) xor (y * 19349663)
             val dx = ((hash ushr 1) % (amplitude * 2 + 1)) - amplitude
@@ -115,7 +115,7 @@ object BitmapBlurFilters {
     }
 
     private fun gaussian(src: IntArray, w: Int, h: Int, radius: Int): IntArray {
-        val r = radius.coerceIn(1, 20); val tmp = IntArray(src.size); val out = IntArray(src.size)
+        val r = radius.coerceIn(1, 160); val tmp = IntArray(src.size); val out = IntArray(src.size)
         boxPass(src, tmp, w, h, r, true); boxPass(tmp, out, w, h, r, false); return out
     }
     private fun boxPass(src: IntArray, dst: IntArray, w: Int, h: Int, r: Int, horizontal: Boolean) {

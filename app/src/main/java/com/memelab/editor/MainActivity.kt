@@ -37,6 +37,13 @@ import android.widget.PopupWindow
 import android.widget.RadioButton
 import android.widget.RadioGroup
 import androidx.compose.ui.platform.ComposeView
+import androidx.savedstate.setViewTreeSavedStateRegistryOwner
+import androidx.lifecycle.setViewTreeLifecycleOwner
+import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
 import androidx.activity.compose.setContent
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.Modifier
@@ -731,7 +738,7 @@ class MainActivity : ComponentActivity() {
             getBrushPresetSize = { name -> brushPresetSize(name) },
             getBrushFavorites = { (brushPresetPrefs.getStringSet("favorite_styles", emptySet()) ?: emptySet()).toSet() },
             toggleBrushFavorite = { name -> toggleBrushFavorite(name) },
-            createBrushSettingsPanel = { createBrushSettingsPanel() },
+            brushCanvas = canvas,
             createToolPanel = { pop -> createComposeToolPanel(pop) },
             openToolSelect = { toggleToolSelect() },
             openLayerPanel = { showLayerPanel() },
@@ -3993,15 +4000,22 @@ class MainActivity : ComponentActivity() {
         stabilizerPopup?.dismiss(); stabilizerPopup = null; stabilizerButton.setOpened(false); stabilizerState.isPopoverOpen = false
         selectionAreaPopup?.dismiss(); selectionAreaPopup = null; selectionAreaButton.setOpened(false); selectionState.isPopoverOpen = false
         viewMenuPopup?.dismiss(); viewMenuPopup = null; viewMenuButton.setOpened(false)
-        val panel = AppUiNativeTheme.apply(RulerToolPopover(this, rulerState, { syncRulerButton() }, ::dp))
-        val popup = PopupWindow(panel, dp(300), -2, true).apply {
+        val panel = RulerToolPopover(this, rulerState, { syncRulerButton() }, ::dp)
+        val popupWidth = dp(277)
+        val popup = PopupWindow(panel, popupWidth, -2, true).apply {
             isOutsideTouchable = true
             setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
             elevation = dp(12).toFloat()
             setOnDismissListener { rulerToolButton.setOpened(false); rulerState.isPopoverOpen = false; rulerToolPopup = null; syncRulerButton() }
         }
         rulerToolPopup = popup; rulerState.isPopoverOpen = true; rulerToolButton.setOpened(true)
-        popup.showAsDropDown(rulerToolButton, -dp(130), dp(6), Gravity.START)
+        // ibis layout: panel hangs below the button, right-aligned to the screen, caret under the button.
+        val loc = IntArray(2); rulerToolButton.getLocationOnScreen(loc)
+        val screenW = resources.displayMetrics.widthPixels
+        val buttonCenter = loc[0] + rulerToolButton.width / 2
+        val left = (buttonCenter - (popupWidth * 0.79f).toInt()).coerceIn(0, (screenW - popupWidth).coerceAtLeast(0))
+        panel.setCaretCenterX(buttonCenter - left)
+        popup.showAtLocation(rulerToolButton.rootView, Gravity.TOP or Gravity.START, left, loc[1] + rulerToolButton.height - dp(2))
     }
 
     private var materialBrowserFolder: String? = null
@@ -4288,15 +4302,16 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun showGridSettings() {
-        val box=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(20),dp(8),dp(20),dp(8)) }
-        val spacingLabel=TextView(this).apply { text="Grid spacing: ${viewSettings.gridConfig.spacingPx}px" }
-        val spacing=SeekBar(this).apply { Studio.styleSeekBar(this); max=496; progress=(viewSettings.gridConfig.spacingPx-4).coerceIn(0,496); setOnSeekBarChangeListener(object:SeekBar.OnSeekBarChangeListener { override fun onProgressChanged(s:SeekBar?,p:Int,u:Boolean){viewSettings.gridConfig.spacingPx=p+4;spacingLabel.text="Grid spacing: ${p+4}px";gridOverlay.invalidate()};override fun onStartTrackingTouch(s:SeekBar?){};override fun onStopTrackingTouch(s:SeekBar?){} }) }
-        val opacityLabel=TextView(this).apply { text="Opacity: ${viewSettings.gridConfig.opacity}%" }
-        val opacity=SeekBar(this).apply { Studio.styleSeekBar(this); max=100; progress=viewSettings.gridConfig.opacity; setOnSeekBarChangeListener(object:SeekBar.OnSeekBarChangeListener { override fun onProgressChanged(s:SeekBar?,p:Int,u:Boolean){viewSettings.gridConfig.opacity=p;opacityLabel.text="Opacity: $p%";gridOverlay.invalidate()};override fun onStartTrackingTouch(s:SeekBar?){};override fun onStopTrackingTouch(s:SeekBar?){} }) }
-        box.addView(spacingLabel);box.addView(spacing);box.addView(TextView(this).apply{text="Line color"});
-        val colors=intArrayOf(Color.GRAY,Color.WHITE,Color.RED,Color.GREEN,Color.CYAN,Color.YELLOW)
-        val colorRow=LinearLayout(this); colors.forEach { color -> colorRow.addView(View(this).apply { background=GradientDrawable().apply{setColor(color);cornerRadius=dp(12).toFloat();setStroke(dp(1),Color.DKGRAY)};setOnClickListener{viewSettings.gridConfig.color=color;gridOverlay.invalidate()} },LinearLayout.LayoutParams(dp(30),dp(30)).apply{rightMargin=dp(8)}) };box.addView(colorRow);box.addView(opacityLabel);box.addView(opacity)
-        buildIbisAlertDialog().setTitle("Grid Settings").setView(box).setPositiveButton("Done",null).show()
+        val grid = viewSettings.gridConfig
+        // No dimming, so the grid stays visible while it is being adjusted.
+        showSettingsDialog("Grid Settings", "Done", dim = false) {
+            SettingsSlider("Grid spacing", grid.spacingPx, 4, 500, " px") { grid.spacingPx = it; gridOverlay.invalidate() }
+            SettingsSlider("Opacity", grid.opacity, 0, 100, "%") { grid.opacity = it; gridOverlay.invalidate() }
+            SettingsHeading("Line color")
+            SettingsColorDots(listOf(Color.GRAY, Color.WHITE, Color.RED, Color.GREEN, Color.CYAN, Color.YELLOW), grid.color) {
+                grid.color = it; gridOverlay.invalidate()
+            }
+        }
     }
 
     private fun showEraserSettings() {
@@ -4314,60 +4329,40 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun showEyedropperAdvancedSettings() {
-        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(28, 16, 28, 8) }
-        val historyButton = Button(this).apply {
-            text = "Recently sampled colors (${canvas.eyedropperColorHistory.size})"
-            setOnClickListener { showEyedropperColorHistory() }
+        // Draft values: nothing is applied until Save.
+        var sampleMode = if (canvas.eyedropperSampleMode == "Current Layer") "Current Layer" else "Canvas"
+        var identify = canvas.eyedropperLayerIdentificationEnabled
+        var average = canvas.eyedropperAverageSize.let { if (it == 3 || it == 5) it else 1 }
+        var delay = canvas.eyedropperLongPressDelayMs
+        var magnifier = canvas.eyedropperMagnifierEnabled
+        var stylusQuick = canvas.eyedropperStylusButtonEnabled
+        showSettingsDialog("Advanced Eyedropper", "Save", showCancel = true, onConfirm = {
+            canvas.eyedropperSampleMode = sampleMode
+            canvas.eyedropperLayerIdentificationEnabled = identify
+            canvas.eyedropperAverageSize = average
+            canvas.eyedropperLongPressDelayMs = delay
+            canvas.eyedropperMagnifierEnabled = magnifier
+            canvas.eyedropperStylusButtonEnabled = stylusQuick
+            info("Eyedropper settings updated.")
+        }) {
+            var sampleUi by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(sampleMode) }
+            var averageUi by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(average) }
+            var identifyUi by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(identify) }
+            var magnifierUi by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(magnifier) }
+            var stylusUi by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(stylusQuick) }
+            androidx.compose.material3.TextButton(onClick = { showEyedropperColorHistory() }) {
+                androidx.compose.material3.Text("Recently sampled colors (${canvas.eyedropperColorHistory.size})", color = AppUiThemePalette.activeAccent)
+            }
+            SettingsHeading("Sampling reference")
+            SettingsSegments(listOf("Canvas" to "All layers", "Current Layer" to "Current layer"), sampleUi) { sampleUi = it; sampleMode = it }
+            SettingsHeading("Color sampling precision")
+            SettingsSegments(listOf(1 to "1 pixel", 3 to "3×3 average", 5 to "5×5 average"), averageUi) { averageUi = it; average = it }
+            SettingsSlider("Long-press delay", delay, 150, 900, " ms") { delay = it }
+            SettingsSwitch("Switch to the layer under the sampled pixel", identifyUi) { identifyUi = it; identify = it }
+            SettingsHeading("Layer switching works with All layers sampling.")
+            SettingsSwitch("Show magnifying preview", magnifierUi) { magnifierUi = it; magnifier = it }
+            SettingsSwitch("Stylus button for quick sampling", stylusUi) { stylusUi = it; stylusQuick = it }
         }
-        box.addView(historyButton)
-        box.addView(TextView(this).apply { text = "Sampling reference"; textSize = 15f })
-        val reference = android.widget.RadioGroup(this).apply { orientation = android.widget.RadioGroup.VERTICAL }
-        val canvasChoice = android.widget.RadioButton(this).apply { text = "Canvas — all visible layers"; id = android.view.View.generateViewId() }
-        val layerChoice = android.widget.RadioButton(this).apply { text = "Current Layer — active layer only"; id = android.view.View.generateViewId() }
-        reference.addView(canvasChoice); reference.addView(layerChoice)
-        if (canvas.eyedropperSampleMode == "Current Layer") layerChoice.isChecked = true else canvasChoice.isChecked = true
-        box.addView(reference)
-        val identify = android.widget.CheckBox(this).apply {
-            text = "Identify and switch to layer under sampled pixel"
-            isChecked = canvas.eyedropperLayerIdentificationEnabled
-        }
-        box.addView(identify)
-        box.addView(TextView(this).apply { text = "Color sampling precision"; textSize = 15f })
-        val averageGroup = android.widget.RadioGroup(this).apply { orientation = android.widget.RadioGroup.VERTICAL }
-        val exactChoice = android.widget.RadioButton(this).apply { text = "Single pixel (exact)"; id = android.view.View.generateViewId() }
-        val threeChoice = android.widget.RadioButton(this).apply { text = "3×3 average"; id = android.view.View.generateViewId() }
-        val fiveChoice = android.widget.RadioButton(this).apply { text = "5×5 average"; id = android.view.View.generateViewId() }
-        averageGroup.addView(exactChoice); averageGroup.addView(threeChoice); averageGroup.addView(fiveChoice)
-        when (canvas.eyedropperAverageSize) { 3 -> threeChoice.isChecked = true; 5 -> fiveChoice.isChecked = true; else -> exactChoice.isChecked = true }
-        box.addView(averageGroup)
-        box.addView(TextView(this).apply {
-            text = "Layer identification works with Canvas sampling. It selects the topmost visible raster/image layer containing a pixel at the sampled position."
-            textSize = 12f
-        })
-        val label = TextView(this).apply { text = "Long-press activation delay: ${canvas.eyedropperLongPressDelayMs} ms" }
-        val delay = SeekBar(this).apply { Studio.styleSeekBar(this); max = 750; progress = canvas.eyedropperLongPressDelayMs - 150 }
-        delay.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) { label.text = "Long-press activation delay: ${progress + 150} ms" }
-            override fun onStartTrackingTouch(seekBar: SeekBar?) {}
-            override fun onStopTrackingTouch(seekBar: SeekBar?) {}
-        })
-        val magnifier = android.widget.CheckBox(this).apply { text = "Show magnifying preview"; isChecked = canvas.eyedropperMagnifierEnabled }
-        val stylusQuick = android.widget.CheckBox(this).apply {
-            text = "Use primary stylus button for quick sampling"
-            isChecked = canvas.eyedropperStylusButtonEnabled
-        }
-        box.addView(label); box.addView(delay); box.addView(magnifier); box.addView(stylusQuick)
-        buildIbisAlertDialog().setTitle("Advanced Eyedropper")
-            .setView(box).setNegativeButton("Cancel", null)
-            .setPositiveButton("Save") { _, _ ->
-                canvas.eyedropperSampleMode = if (layerChoice.isChecked) "Current Layer" else "Canvas"
-                canvas.eyedropperLayerIdentificationEnabled = identify.isChecked
-                canvas.eyedropperAverageSize = when { threeChoice.isChecked -> 3; fiveChoice.isChecked -> 5; else -> 1 }
-                canvas.eyedropperLongPressDelayMs = delay.progress + 150
-                canvas.eyedropperMagnifierEnabled = magnifier.isChecked
-                canvas.eyedropperStylusButtonEnabled = stylusQuick.isChecked
-                info("Eyedropper settings updated.")
-            }.show()
     }
 
     private fun showEyedropperColorHistory() {
@@ -5187,149 +5182,6 @@ class MainActivity : ComponentActivity() {
             .setPositiveButton("Done", null).show()
     }
 
-    private fun createBrushSettingsPanel(): View {
-        val box = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(8), dp(20), dp(8))
-        }
-        val scroll = ScrollView(this).apply { addView(box) }
-        fun addSwitch(label: String, initial: Boolean, apply: (Boolean) -> Unit) {
-            box.addView(android.widget.Switch(this).apply {
-                text = label; setTextColor(Color.DKGRAY); isChecked = initial
-                setOnCheckedChangeListener { _, checked -> apply(checked) }
-            })
-        }
-        fun addSlider(label: String, initial: Int, min: Int, max: Int, suffix: String, apply: (Int) -> Unit) {
-            val value = TextView(this).apply {
-                text = "$label: $initial$suffix"
-                setTextColor(Color.DKGRAY)
-                setPadding(0, dp(7), 0, dp(2))
-            }
-            box.addView(value)
-            box.addView(SeekBar(this).apply { Studio.styleSeekBar(this);
-                this.max = max - min
-                progress = (initial - min).coerceIn(0, this.max)
-                setOnSeekBarChangeListener(simpleListener { n ->
-                    val v = n + min
-                    value.text = "$label: $v$suffix"
-                    apply(v)
-                })
-            })
-        }
-        addSlider("Brush size", canvas.brushSize.toInt(), 2, 200, " px") { canvas.brushSize = it.toFloat() }
-        addSlider("Brush opacity", canvas.brushOpacity, 1, 100, "%") { canvas.brushOpacity = it }
-        addSlider("Edge hardness", canvas.brushHardness, 0, 100, "%") { canvas.brushHardness = it }
-        box.addView(TextView(this).apply {
-            text = "BRUSH SHAPE & SPACING"
-            setTextColor(Color.BLACK); textSize = 13f; setPadding(0, dp(14), 0, dp(2))
-        })
-        box.addView(TextView(this).apply { text = "Stamp shape"; setTextColor(Color.DKGRAY); setPadding(0, dp(5), 0, dp(3)) })
-        val shapeRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        listOf("Round", "Square", "Diamond", "Star").forEach { shape ->
-            shapeRow.addView(Button(this).apply {
-                text = shape
-                isAllCaps = false
-                setOnClickListener { canvas.brushStampShape = shape }
-            }, LinearLayout.LayoutParams(0, dp(44), 1f).apply { marginEnd = dp(3) })
-        }
-        box.addView(shapeRow)
-        addSlider("Stamp spacing", canvas.brushStampSpacingPct, 5, 200, "% of size") { canvas.brushStampSpacingPct = it }
-        addSlider("Shape aspect ratio", canvas.brushStampAspectPct, 25, 200, "%") { canvas.brushStampAspectPct = it }
-        addSlider("Shape angle", canvas.brushStampAngleDeg, 0, 359, "°") { canvas.brushStampAngleDeg = it }
-        box.addView(TextView(this).apply {
-            text = "JITTER & PARTICLES"
-            setTextColor(Color.BLACK); textSize = 13f; setPadding(0, dp(14), 0, dp(2))
-        })
-        addSlider("Position jitter", canvas.brushPositionJitterPct, 0, 100, "% of size") { canvas.brushPositionJitterPct = it }
-        addSlider("Thickness jitter", canvas.brushThicknessJitterPct, 0, 100, "%") { canvas.brushThicknessJitterPct = it }
-        addSlider("Opacity jitter", canvas.brushOpacityJitterPct, 0, 100, "%") { canvas.brushOpacityJitterPct = it }
-        addSlider("Angle jitter", canvas.brushAngleJitterDeg, 0, 180, "°") { canvas.brushAngleJitterDeg = it }
-        addSlider("Particle density", canvas.brushParticleDensityPct, 10, 300, "%") { canvas.brushParticleDensityPct = it }
-        box.addView(TextView(this).apply {
-            text = "NATURAL MEDIA"
-            setTextColor(Color.BLACK); textSize = 13f; setPadding(0, dp(14), 0, dp(2))
-        })
-        box.addView(TextView(this).apply { text = "Painting medium"; setTextColor(Color.DKGRAY); setPadding(0, dp(5), 0, dp(2)) })
-        val mediaSpinner = Spinner(this)
-        mediaSpinner.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, NaturalMediaEngine.modes)
-        mediaSpinner.setSelection(NaturalMediaEngine.modes.indexOf(canvas.naturalMediaMode).coerceAtLeast(0))
-        mediaSpinner.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
-            override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
-            override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) { canvas.naturalMediaMode = NaturalMediaEngine.modes[position] }
-        }
-        box.addView(mediaSpinner)
-        addSlider("Wetness", canvas.naturalMediaWetnessPct, 0, 100, "%") { canvas.naturalMediaWetnessPct = it }
-        addSlider("Pigment load", canvas.naturalMediaPigmentPct, 0, 100, "%") { canvas.naturalMediaPigmentPct = it }
-        addSlider("Paper / bristle grain", canvas.naturalMediaPaperGrainPct, 0, 100, "%") { canvas.naturalMediaPaperGrainPct = it }
-        addSlider("Canvas color pickup (oil)", canvas.naturalMediaColorPickupPct, 0, 100, "%") { canvas.naturalMediaColorPickupPct = it }
-        box.addView(TextView(this).apply { text = "Watercolor creates soft pigment diffusion and pooled edges; Oil Paint adds bristle breakup and optional color pickup; Dry Brush creates textured gaps."; setTextColor(Color.GRAY); textSize = 12f; setPadding(0, dp(4), 0, dp(8)) })
-        box.addView(TextView(this).apply {
-            text = "BRUSH TEXTURE"
-            setTextColor(Color.BLACK); textSize = 13f; setPadding(0, dp(14), 0, dp(2))
-        })
-        box.addView(TextView(this).apply { text = "Texture pattern"; setTextColor(Color.DKGRAY); setPadding(0, dp(5), 0, dp(2)) })
-        val textureNames = com.memelab.editor.tools.BrushTextureEngine.patterns
-        box.addView(Spinner(this).apply {
-            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, textureNames)
-            setSelection(textureNames.indexOf(canvas.brushTexturePattern).coerceAtLeast(0))
-            onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
-                override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
-                override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) { canvas.brushTexturePattern = textureNames[position] }
-            }
-        })
-        addSlider("Texture opacity", canvas.brushTextureOpacityPct, 0, 100, "%") { canvas.brushTextureOpacityPct = it }
-        addSlider("Texture scale", canvas.brushTextureScalePct, 10, 400, "%") { canvas.brushTextureScalePct = it }
-        addSlider("Texture angle", canvas.brushTextureAngleDeg, 0, 359, "°") { canvas.brushTextureAngleDeg = it }
-        fun textureToggle(label: String, checked: Boolean, changed: (Boolean) -> Unit) {
-            box.addView(CheckBox(this).apply { text = label; isChecked = checked; setOnCheckedChangeListener { _, value -> changed(value) } })
-        }
-        textureToggle("Texture moves with the brush", canvas.brushTextureMovesWithBrush) { canvas.brushTextureMovesWithBrush = it }
-        textureToggle("Texture antialiasing", canvas.brushTextureAntialias) { canvas.brushTextureAntialias = it }
-        textureToggle("Invert texture", canvas.brushTextureInverted) { canvas.brushTextureInverted = it }
-        box.addView(TextView(this).apply {
-            text = "Textures are applied as alpha masks when the stroke is committed. Solid keeps the original brush. Paper, Canvas, Grain, Noise, Crosshatch, Dots and Fibers create different surface effects."
-            setTextColor(Color.DKGRAY); textSize = 12f; setPadding(0, dp(8), 0, 0)
-        })
-        box.addView(TextView(this).apply {
-            text = "Round keeps continuous strokes. Square, Diamond and Star place repeated stamps along the stroke path. Spacing controls the gap; density adds or removes stamps. Jitter randomizes each stamp's position, size, opacity and angle. Zero jitter keeps stamps uniform."
-            setTextColor(Color.DKGRAY); textSize = 12f; setPadding(0, dp(8), 0, 0)
-        })
-        box.addView(TextView(this).apply {
-            text = "START / END DYNAMICS"
-            setTextColor(Color.BLACK); textSize = 13f; setPadding(0, dp(14), 0, dp(2))
-        })
-        addSlider("Start thickness", canvas.brushStartThicknessPct, 1, 200, "%") { canvas.brushStartThicknessPct = it }
-        addSlider("End thickness", canvas.brushEndThicknessPct, 1, 200, "%") { canvas.brushEndThicknessPct = it }
-        addSlider("Start opacity", canvas.brushStartOpacityPct, 0, 100, "%") { canvas.brushStartOpacityPct = it }
-        addSlider("End opacity", canvas.brushEndOpacityPct, 0, 100, "%") { canvas.brushEndOpacityPct = it }
-        addSlider("Start fade length", canvas.brushStartFadePct, 0, 100, "%") { canvas.brushStartFadePct = it }
-        addSlider("End fade length", canvas.brushEndFadePct, 0, 100, "%") { canvas.brushEndFadePct = it }
-        box.addView(TextView(this).apply {
-            text = "PRESSURE & SPEED DYNAMICS"
-            setTextColor(Color.BLACK); textSize = 13f; setPadding(0, dp(14), 0, dp(2))
-        })
-        addSlider("Pressure → thickness", canvas.brushPressureThicknessSensitivity, 0, 100, "%") { canvas.brushPressureThicknessSensitivity = it }
-        addSlider("Pressure → opacity", canvas.brushPressureOpacitySensitivity, 0, 100, "%") { canvas.brushPressureOpacitySensitivity = it }
-        addSlider("Speed → thickness", canvas.brushSpeedThicknessSensitivity, 0, 100, "%") { canvas.brushSpeedThicknessSensitivity = it }
-        addSlider("Speed → opacity", canvas.brushSpeedOpacitySensitivity, 0, 100, "%") { canvas.brushSpeedOpacitySensitivity = it }
-        box.addView(TextView(this).apply { text = "STYLUS PRO · TILT / AZIMUTH / CALIBRATION"; setTextColor(Color.BLACK); textSize = 13f; setPadding(0, dp(14), 0, dp(2)) })
-        addSwitch("Tilt controls nib shape", canvas.stylusTiltEnabled) { canvas.stylusTiltEnabled = it }
-        addSlider("Tilt response", canvas.stylusTiltResponsePct, 0, 100, "%") { canvas.stylusTiltResponsePct = it }
-        addSwitch("Azimuth controls brush direction", canvas.stylusAzimuthEnabled) { canvas.stylusAzimuthEnabled = it }
-        addSwitch("Stylus rotation controls brush direction", canvas.stylusRotationEnabled) { canvas.stylusRotationEnabled = it }
-        addSlider("Pressure minimum", canvas.stylusPressureMinimumPct, 0, 95, "%") { canvas.stylusPressureMinimumPct = it; if (canvas.stylusPressureMaximumPct <= it) canvas.stylusPressureMaximumPct = (it + 1).coerceAtMost(100) }
-        addSlider("Pressure maximum", canvas.stylusPressureMaximumPct, canvas.stylusPressureMinimumPct + 1, 100, "%") { canvas.stylusPressureMaximumPct = it }
-        addSlider("Pressure curve", (canvas.stylusPressureCurve * 100).toInt(), 35, 250, "%") { canvas.stylusPressureCurve = it / 100f }
-        box.addView(TextView(this).apply { text = "Tilt and azimuth require a compatible stylus and device. Finger input keeps the existing behavior. Pressure calibration remaps the stylus's reported range before thickness and opacity dynamics are applied. A curve above 100% favors firmer pressure; below 100% responds more quickly to light pressure."; setTextColor(Color.DKGRAY); textSize = 12f; setPadding(0, dp(8), 0, 0) })
-        box.addView(TextView(this).apply {
-            text = "Pressure sensitivity responds to stylus pressure when supported; finger input uses the device-reported pressure. Speed sensitivity makes faster strokes thinner and/or lighter. Set each slider to 0% to disable that response. Changes apply to the next stroke."
-
-            setTextColor(Color.DKGRAY)
-            textSize = 12f
-            setPadding(0, dp(8), 0, 0)
-        })
-        return scroll
-    }
 
 
     private fun showAdvancedColorStudio() {
@@ -5952,55 +5804,28 @@ class MainActivity : ComponentActivity() {
             line.addView(value)
             controls.addView(line)
 
-            fun roundButton(sign: String) = TextView(this).apply {
-                text = sign; textSize = 22f; gravity = Gravity.CENTER; setTextColor(Color.WHITE)
-                includeFontPadding = false; isClickable = true
-                background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.BLACK) }
-            }
-            fun trackShape(color: Int) = GradientDrawable().apply { setColor(color); cornerRadius = dp(4).toFloat(); setSize(-1, dp(7)) }
-            val seek = SeekBar(this).apply {
-                this.max = max - min; progress = (initial - min).coerceIn(0, this.max)
-                splitTrack = false
-                thumbTintList = null; progressTintList = null; progressBackgroundTintList = null
-                val bg: android.graphics.drawable.Drawable
-                val fill: android.graphics.drawable.Drawable
-                if (checker) {
-                    val cell = dp(4)
-                    val bmp = Bitmap.createBitmap(cell * 2, cell * 2, Bitmap.Config.ARGB_8888)
-                    val c = android.graphics.Canvas(bmp)
-                    c.drawColor(Color.WHITE)
-                    val p = android.graphics.Paint().apply { color = Color.rgb(205, 205, 205) }
-                    c.drawRect(0f, 0f, cell.toFloat(), cell.toFloat(), p)
-                    c.drawRect(cell.toFloat(), cell.toFloat(), cell * 2f, cell * 2f, p)
-                    val tile = android.graphics.drawable.BitmapDrawable(resources, bmp).apply {
-                        setTileModeXY(android.graphics.Shader.TileMode.REPEAT, android.graphics.Shader.TileMode.REPEAT)
+            controls.addView(ComposeView(this).apply {
+                setContent {
+                    var current by androidx.compose.runtime.remember {
+                        androidx.compose.runtime.mutableStateOf(initial.coerceIn(min, max).toFloat())
                     }
-                    val fade = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(0x00000000, Color.BLACK)).apply { setSize(-1, dp(7)) }
-                    bg = android.graphics.drawable.LayerDrawable(arrayOf(tile, fade))
-                    fill = GradientDrawable().apply { setColor(Color.TRANSPARENT); setSize(-1, dp(7)) }
-                } else {
-                    bg = trackShape(Color.rgb(168, 168, 168))
-                    fill = trackShape(Color.rgb(63, 111, 181))
+                    fun set(v: Float) {
+                        val next = v.coerceIn(min.toFloat(), max.toFloat())
+                        val whole = next.toInt()
+                        if (whole != current.toInt()) { value.text = "$whole$suffix"; changed(whole) }
+                        current = next
+                    }
+                    androidx.compose.foundation.layout.Row(
+                        androidx.compose.ui.Modifier.fillMaxWidth(),
+                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                    ) {
+                        StepButton(plus = false) { set(current.toInt() - 1f) }
+                        IbisSlider(current, min.toFloat()..max.toFloat(), { set(it) }, null, checker,
+                            androidx.compose.ui.Modifier.weight(1f).padding(horizontal = 4.dp))
+                        StepButton(plus = true) { set(current.toInt() + 1f) }
+                    }
                 }
-                val clip = android.graphics.drawable.ClipDrawable(fill, Gravity.START, android.graphics.drawable.ClipDrawable.HORIZONTAL)
-                progressDrawable = android.graphics.drawable.LayerDrawable(arrayOf(bg, clip)).apply {
-                    setId(0, android.R.id.background); setId(1, android.R.id.progress)
-                }
-                thumb = GradientDrawable().apply {
-                    shape = GradientDrawable.OVAL; setColor(Color.WHITE)
-                    setStroke(dp(1), Color.rgb(176, 176, 176)); setSize(dp(22), dp(22))
-                }
-                thumbOffset = 0
-                setPadding(dp(11), 0, dp(11), 0)
-                setOnSeekBarChangeListener(simpleListener { n -> val v = n + min; value.text = "$v$suffix"; changed(v) })
-            }
-            val minus = roundButton("−").apply { setOnClickListener { seek.progress = (seek.progress - 1).coerceAtLeast(0) } }
-            val plus = roundButton("+").apply { setOnClickListener { seek.progress = (seek.progress + 1).coerceAtMost(seek.max) } }
-            val sliderLine = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-            sliderLine.addView(minus, LinearLayout.LayoutParams(dp(30), dp(30)))
-            sliderLine.addView(seek, LinearLayout.LayoutParams(0, dp(40), 1f))
-            sliderLine.addView(plus, LinearLayout.LayoutParams(dp(30), dp(30)))
-            controls.addView(sliderLine, LinearLayout.LayoutParams(-1, dp(40)))
+            }, LinearLayout.LayoutParams(-1, dp(40)))
         }
         addBrushSlider("Thickness", canvas.brushSize.toInt(), 2, 200, "px") { canvas.brushSize = it.toFloat() }
         addBrushSlider("Opacity", canvas.brushOpacity, 1, 100, "%", checker = true) { canvas.brushOpacity = it }
@@ -6086,14 +5911,18 @@ class MainActivity : ComponentActivity() {
         updateTabs(); renderRows()
         dialog = android.app.Dialog(this)
         AppUiNativeTheme.apply(panel)
-        // The global theme pass tints every SeekBar and clickable background; the brush panel has its own
+        // The global theme pass tints clickable backgrounds; the brush panel has its own
         // ibisPaint-style colors, so strip those tints again (re-run after rows are rebuilt too).
         fun stripThemeTints(v: View) {
-            if (v is SeekBar) { v.thumbTintList = null; v.progressTintList = null; v.progressBackgroundTintList = null; v.secondaryProgressTintList = null }
-            else if (v.isClickable && v !is android.widget.Button) v.backgroundTintList = null
+            if (v.isClickable && v !is android.widget.Button) v.backgroundTintList = null
             if (v is android.view.ViewGroup) for (i in 0 until v.childCount) stripThemeTints(v.getChildAt(i))
         }
         stripThemeTints(panel)
+        // ComposeView inside a plain Dialog needs these owners on the window.
+        dialog.window?.decorView?.let {
+            it.setViewTreeLifecycleOwner(this)
+            it.setViewTreeSavedStateRegistryOwner(this)
+        }
         dialog.setContentView(panel)
         dialog.setCancelable(true)
         dialog.setCanceledOnTouchOutside(true)

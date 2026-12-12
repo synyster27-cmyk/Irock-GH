@@ -4,6 +4,9 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RectF
 import android.graphics.Color
 import android.graphics.drawable.ClipDrawable
 import android.graphics.drawable.GradientDrawable
@@ -21,6 +24,8 @@ import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.SeekBar
 import android.widget.TextView
+import android.content.res.ColorStateList
+import android.graphics.drawable.RippleDrawable
 import com.memelab.editor.ui.Studio
 import java.util.Locale
 import java.util.concurrent.Executors
@@ -85,8 +90,9 @@ class IbisFilterPanel(
     private lateinit var strip: LinearLayout
     private lateinit var tabRow: LinearLayout
     private lateinit var slidersBox: LinearLayout
-    private lateinit var collapseButton: TextView
+    private lateinit var collapseButton: FilterActionButton
     private lateinit var busy: ProgressBar
+    private var controlsCollapsed = false
     /** ibis ✕: leaves Filter mode. Shown while no settings panel is open; hidden when the panel appears. */
     private var exitButton: TextView? = null
 
@@ -137,20 +143,20 @@ class IbisFilterPanel(
         val outer = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             background = rounded(Color.argb(205, 96, 96, 96), 22f)
-            setPadding(dp(8), dp(8), dp(4), dp(8))
+            setPadding(dp(6), dp(5), dp(2), dp(5))
             isClickable = true
             visibility = View.GONE
         }
         slidersBox = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             background = rounded(Color.argb(235, 62, 62, 62), 14f)
-            setPadding(dp(14), dp(8), dp(14), dp(8))
+            setPadding(dp(12), dp(4), dp(12), dp(4))
         }
         outer.addView(slidersBox, LinearLayout.LayoutParams(0, -2, 1f).apply { gravity = Gravity.CENTER_VERTICAL })
         val icons = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
-        icons.addView(icon("✓", 30f) { commit() }, LinearLayout.LayoutParams(dp(52), dp(46)))
-        icons.addView(icon("↻", 26f) { resetValues() }, LinearLayout.LayoutParams(dp(52), dp(46)))
-        collapseButton = icon("⌄", 26f) { toggleCollapsed() }
+        icons.addView(FilterActionButton(context, FilterActionButton.Symbol.APPLY) { commit() }, LinearLayout.LayoutParams(dp(52), dp(46)))
+        icons.addView(FilterActionButton(context, FilterActionButton.Symbol.RESET) { resetValues() }, LinearLayout.LayoutParams(dp(52), dp(46)))
+        collapseButton = FilterActionButton(context, FilterActionButton.Symbol.COLLAPSE) { toggleCollapsed() }
         icons.addView(collapseButton, LinearLayout.LayoutParams(dp(52), dp(46)))
         outer.addView(icons, LinearLayout.LayoutParams(dp(52), -2).apply { gravity = Gravity.CENTER_VERTICAL })
         busy = ProgressBar(context).apply { isIndeterminate = true; visibility = View.GONE }
@@ -159,7 +165,7 @@ class IbisFilterPanel(
         outer.elevation = dp(16).toFloat(); outer.outlineProvider = null
         busy.elevation = dp(16).toFloat()
         overlayFrame.addView(outer, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM).apply {
-            leftMargin = dp(10); rightMargin = dp(10); bottomMargin = dp(10)
+            leftMargin = dp(24); rightMargin = 0; bottomMargin = dp(10)
         })
         overlayFrame.addView(busy, FrameLayout.LayoutParams(dp(30), dp(30), Gravity.TOP or Gravity.END).apply { topMargin = dp(10); rightMargin = dp(10) })
         overlay = outer
@@ -184,7 +190,11 @@ class IbisFilterPanel(
     private fun hideSettingsPanel() { overlay?.visibility = View.GONE; updateExitButton() }
 
     private fun showSettingsPanel() {
-        overlay?.visibility = View.VISIBLE; slidersBox.visibility = View.VISIBLE; collapseButton.text = "⌄"
+        controlsCollapsed = false
+        overlay?.visibility = View.VISIBLE
+        buildSliders()
+        slidersBox.visibility = View.VISIBLE
+        collapseButton.setSymbol(FilterActionButton.Symbol.COLLAPSE)
         updateExitButton()
     }
 
@@ -297,9 +307,25 @@ class IbisFilterPanel(
     }
 
     private fun toggleCollapsed() {
-        val hidden = slidersBox.visibility == View.GONE
-        slidersBox.visibility = if (hidden) View.VISIBLE else View.GONE
-        collapseButton.text = if (hidden) "⌄" else "⌃"
+        controlsCollapsed = !controlsCollapsed
+        if (controlsCollapsed) {
+            // Keep a visible explanation in the panel instead of hiding the entire
+            // settings area and making the floating panel look empty.
+            slidersBox.removeAllViews()
+            slidersBox.addView(TextView(context).apply {
+                text = "Filter controls hidden — tap ⌃ to expand"
+                textSize = 14f
+                gravity = Gravity.CENTER
+                setTextColor(Color.WHITE)
+                setPadding(dp(12), dp(10), dp(12), dp(10))
+            }, LinearLayout.LayoutParams(-1, dp(44)))
+            collapseButton.setSymbol(FilterActionButton.Symbol.EXPAND)
+        } else {
+            // Rebuild from the current values so collapsing never resets slider settings.
+            buildSliders()
+            collapseButton.setSymbol(FilterActionButton.Symbol.COLLAPSE)
+        }
+        slidersBox.visibility = View.VISIBLE
     }
 
     private fun buildSliders() {
@@ -311,46 +337,25 @@ class IbisFilterPanel(
     private fun format(s: SliderDef, v: Int) = if (s.unit == "°") String.format(Locale.US, "%.1f°", v.toFloat()) else "$v${s.unit}"
 
     private fun sliderRow(s: SliderDef, index: Int): View {
-        val column = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(2), 0, dp(2)) }
-        val head = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        head.addView(TextView(context).apply { text = s.title; textSize = 18f; setTextColor(Color.WHITE) }, LinearLayout.LayoutParams(0, -2, 1f))
-        val readout = TextView(context).apply { text = format(s, values[index]); textSize = 14f; setTextColor(Color.rgb(225, 225, 225)); setPadding(0, 0, dp(10), 0) }
-        head.addView(readout)
-        column.addView(head, LinearLayout.LayoutParams(-1, -2))
-
-        val seek = SeekBar(context).apply {
-            max = s.max - s.min; progress = values[index] - s.min
-            Studio.styleSeekBar(this) // same thick blue track + large white thumb as the Transform panel
-        }
-        fun set(v: Int, fromUser: Boolean, draft: Boolean = false) {
-            val value = v.coerceIn(s.min, s.max)
-            values[index] = value
-            readout.text = format(s, value)
-            if (fromUser) requestPreview(draft)
-        }
-        seek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) { if (fromUser) set(p + s.min, true, draft = true) }
-            override fun onStartTrackingTouch(sb: SeekBar?) {}
-            override fun onStopTrackingTouch(sb: SeekBar?) { requestPreview(draft = false) }
-        })
-        fun step(delta: Int) { val v = (values[index] + delta).coerceIn(s.min, s.max); seek.progress = v - s.min; set(v, true) }
-        val row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        row.addView(roundButton("−") { step(-1) }, LinearLayout.LayoutParams(dp(42), dp(42)))
-        row.addView(seek, LinearLayout.LayoutParams(0, dp(42), 1f).apply { setMargins(dp(4), 0, dp(4), 0) })
-        row.addView(roundButton("+") { step(1) }, LinearLayout.LayoutParams(dp(42), dp(42)))
-        column.addView(row, LinearLayout.LayoutParams(-1, -2))
-        return column
+        return IbisSliderControl(
+            context = context, title = s.title,
+            initial = values[index].toFloat(),
+            minValue = s.min.toFloat(), maxValue = s.max.toFloat(), step = 1f,
+            formatValue = { format(s, it.toInt()) },
+            onChange = { raw, fromUser ->
+                val value = raw.toInt().coerceIn(s.min, s.max)
+                values[index] = value
+                requestPreview(draft = fromUser)
+            },
+            onRelease = { requestPreview(draft = false) },
+            compact = true
+        )
     }
 
     private fun roundButton(glyph: String, onClick: () -> Unit) = TextView(context).apply {
         text = glyph; textSize = 26f; gravity = Gravity.CENTER; setTextColor(Color.WHITE); setTypeface(null, android.graphics.Typeface.BOLD)
         includeFontPadding = false
         background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.BLACK) }
-        setOnClickListener { onClick() }
-    }
-
-    private fun icon(glyph: String, size: Float, onClick: () -> Unit) = TextView(context).apply {
-        text = glyph; textSize = size; gravity = Gravity.CENTER; setTextColor(Color.WHITE)
         setOnClickListener { onClick() }
     }
 
@@ -374,6 +379,9 @@ class IbisFilterPanel(
         draftSource = if (draftScale >= 1f) src else Bitmap.createScaledBitmap(src, (src.width * draftScale).toInt().coerceAtLeast(1), (src.height * draftScale).toInt().coerceAtLeast(1), true)
     }
 
+    /** Effect sizes are tuned for a ~1000 px image; grow them for larger photos so they stay visible. */
+    private fun sizeFactor(full: Bitmap) = (maxOf(full.width, full.height) / 1000f).coerceAtLeast(1f)
+
     private fun keyOf(def: FilterDef, v: IntArray) = "${def.id}:${v[0]}:${v[1]}"
 
     /** [draft] = quick low-resolution preview (used while dragging); otherwise the full-quality render. */
@@ -395,13 +403,13 @@ class IbisFilterPanel(
                     if (draft) {
                         ensureDraft(src)
                         val small = draftSource ?: src
-                        val d = run(small, def, v, draftScale, stale)
+                        val d = run(small, def, v, draftScale * sizeFactor(src), stale)
                         // Stretch the draft back to layer size so it lines up with the canvas.
                         val big = if (d.width == src.width && d.height == src.height) d else Bitmap.createScaledBitmap(d, src.width, src.height, true)
                         if (big !== d) d.recycle()
                         out = big
                     } else {
-                        out = run(src, def, v, 1f, stale)
+                        out = run(src, def, v, sizeFactor(src), stale)
                     }
                     pixels = out!!.let { b -> IntArray(b.width * b.height).also { b.getPixels(it, 0, b.width, 0, 0, b.width, b.height) } }
                 } catch (t: Throwable) { out?.recycle(); out = null; pixels = null }
@@ -452,7 +460,7 @@ class IbisFilterPanel(
             val src = source
             if (src == null) { finish(null); return }
             worker.execute {
-                val out = try { run(src, def, v) } catch (t: Throwable) { null }
+                val out = try { run(src, def, v, sizeFactor(src)) } catch (t: Throwable) { null }
                 ui.post { finish(out); out?.recycle() }
             }
         }
@@ -484,5 +492,85 @@ class IbisFilterPanel(
         worker.execute { ui.post { last?.takeIf { !it.isRecycled }?.recycle(); draftBmp?.takeIf { !it.isRecycled }?.recycle(); src?.takeIf { !it.isRecycled }?.recycle(); tiny.forEach { if (!it.isRecycled) it.recycle() } } }
         worker.shutdown()
         onClosed()
+    }
+}
+
+
+/** Crisp vector-drawn filter actions; avoids platform-dependent text glyphs. */
+private class FilterActionButton(
+    context: Context,
+    initial: Symbol,
+    private val action: () -> Unit
+) : View(context) {
+    enum class Symbol { APPLY, RESET, COLLAPSE, EXPAND }
+
+    private val density = resources.displayMetrics.density
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.WHITE
+        style = Paint.Style.STROKE
+        strokeWidth = 2.2f * density
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+    }
+    private var symbol = initial
+
+    init {
+        isClickable = true
+        isFocusable = true
+        contentDescription = when (initial) {
+            Symbol.APPLY -> "Apply filter"
+            Symbol.RESET -> "Reset filter"
+            Symbol.COLLAPSE -> "Collapse filter controls"
+            Symbol.EXPAND -> "Expand filter controls"
+        }
+        val shape = GradientDrawable().apply {
+            setColor(Color.argb(48, 20, 20, 20))
+            cornerRadius = 11f * density
+        }
+        background = RippleDrawable(ColorStateList.valueOf(Color.argb(65, 255, 255, 255)), shape, null)
+        setOnClickListener { action() }
+    }
+
+    fun setSymbol(value: Symbol) {
+        symbol = value
+        contentDescription = when (value) {
+            Symbol.APPLY -> "Apply filter"
+            Symbol.RESET -> "Reset filter"
+            Symbol.COLLAPSE -> "Collapse filter controls"
+            Symbol.EXPAND -> "Expand filter controls"
+        }
+        invalidate()
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        val cx = width / 2f
+        val cy = height / 2f
+        val unit = density
+        val path = Path()
+        when (symbol) {
+            Symbol.APPLY -> {
+                path.moveTo(cx - 8.5f * unit, cy + 0.2f * unit)
+                path.lineTo(cx - 2.5f * unit, cy + 6.5f * unit)
+                path.lineTo(cx + 9.5f * unit, cy - 7.5f * unit)
+                canvas.drawPath(path, paint)
+            }
+            Symbol.RESET -> {
+                val r = 8.5f * unit
+                val oval = RectF(cx - r, cy - r, cx + r, cy + r)
+                canvas.drawArc(oval, 42f, 292f, false, paint)
+                path.moveTo(cx + 7.1f * unit, cy - 10.2f * unit)
+                path.lineTo(cx + 10.3f * unit, cy - 3.8f * unit)
+                path.lineTo(cx + 3.3f * unit, cy - 4.2f * unit)
+                canvas.drawPath(path, paint)
+            }
+            Symbol.COLLAPSE, Symbol.EXPAND -> {
+                val direction = if (symbol == Symbol.COLLAPSE) 1f else -1f
+                path.moveTo(cx - 7.5f * unit, cy - 2.5f * unit * direction)
+                path.lineTo(cx, cy + 5f * unit * direction)
+                path.lineTo(cx + 7.5f * unit, cy - 2.5f * unit * direction)
+                canvas.drawPath(path, paint)
+            }
+        }
     }
 }

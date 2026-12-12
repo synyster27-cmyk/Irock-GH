@@ -400,10 +400,7 @@ private fun BrushDetailPage(modifier: Modifier, style: BrushStyle, cb: EditorShe
                 color = Color(0xFF245C9D), fontSize = 13.sp, fontWeight = FontWeight.Medium
             )
             if (showAdvanced) {
-                androidx.compose.ui.viewinterop.AndroidView(
-                    factory = { ctx -> cb.createBrushSettingsPanel() ?: android.view.View(ctx) },
-                    modifier = Modifier.fillMaxWidth().heightIn(max = 320.dp)
-                )
+                cb.brushCanvas?.let { AdvancedBrushParameters(it) }
             }
         }
     }
@@ -419,6 +416,126 @@ private fun DetailSlider(label: String, value: Float, onChange: (Float) -> Unit)
         value = value.coerceIn(0f, 100f), range = 0f..100f, onChange = onChange,
         fill = SliderBlue, checker = false, modifier = Modifier.fillMaxWidth().height(24.dp)
     )
+}
+
+// ─────────────────────────────────────────────────── advanced parameters ───────────────────────────────────────────────────
+
+@Composable
+private fun AdvancedBrushParameters(c: MemeCanvasView) {
+    AdvancedSlider("Brush size", c.brushSize.toInt(), 2, 200, " px") { c.brushSize = it.toFloat() }
+    AdvancedSlider("Brush opacity", c.brushOpacity, 1, 100, "%") { c.brushOpacity = it }
+    AdvancedSlider("Edge hardness", c.brushHardness, 0, 100, "%") { c.brushHardness = it }
+    AdvancedHeading("BRUSH SHAPE & SPACING")
+    AdvancedChoice("Stamp shape", listOf("Round", "Square", "Diamond", "Star"), c.brushStampShape) { c.brushStampShape = it }
+    AdvancedSlider("Stamp spacing", c.brushStampSpacingPct, 5, 200, "% of size") { c.brushStampSpacingPct = it }
+    AdvancedSlider("Shape aspect ratio", c.brushStampAspectPct, 25, 200, "%") { c.brushStampAspectPct = it }
+    AdvancedSlider("Shape angle", c.brushStampAngleDeg, 0, 359, "°") { c.brushStampAngleDeg = it }
+    AdvancedHeading("JITTER & PARTICLES")
+    AdvancedSlider("Position jitter", c.brushPositionJitterPct, 0, 100, "% of size") { c.brushPositionJitterPct = it }
+    AdvancedSlider("Thickness jitter", c.brushThicknessJitterPct, 0, 100, "%") { c.brushThicknessJitterPct = it }
+    AdvancedSlider("Opacity jitter", c.brushOpacityJitterPct, 0, 100, "%") { c.brushOpacityJitterPct = it }
+    AdvancedSlider("Angle jitter", c.brushAngleJitterDeg, 0, 180, "°") { c.brushAngleJitterDeg = it }
+    AdvancedSlider("Particle density", c.brushParticleDensityPct, 10, 300, "%") { c.brushParticleDensityPct = it }
+    AdvancedHeading("NATURAL MEDIA")
+    AdvancedChoice("Painting medium", NaturalMediaEngine.modes.toList(), c.naturalMediaMode) { c.naturalMediaMode = it }
+    AdvancedSlider("Wetness", c.naturalMediaWetnessPct, 0, 100, "%") { c.naturalMediaWetnessPct = it }
+    AdvancedSlider("Pigment load", c.naturalMediaPigmentPct, 0, 100, "%") { c.naturalMediaPigmentPct = it }
+    AdvancedSlider("Paper / bristle grain", c.naturalMediaPaperGrainPct, 0, 100, "%") { c.naturalMediaPaperGrainPct = it }
+    AdvancedSlider("Canvas color pickup (oil)", c.naturalMediaColorPickupPct, 0, 100, "%") { c.naturalMediaColorPickupPct = it }
+    AdvancedNote("Watercolor creates soft pigment diffusion and pooled edges; Oil Paint adds bristle breakup and optional color pickup; Dry Brush creates textured gaps.")
+    AdvancedHeading("BRUSH TEXTURE")
+    AdvancedChoice("Texture pattern", com.memelab.editor.tools.BrushTextureEngine.patterns.toList(), c.brushTexturePattern) { c.brushTexturePattern = it }
+    AdvancedSlider("Texture opacity", c.brushTextureOpacityPct, 0, 100, "%") { c.brushTextureOpacityPct = it }
+    AdvancedSlider("Texture scale", c.brushTextureScalePct, 10, 400, "%") { c.brushTextureScalePct = it }
+    AdvancedSlider("Texture angle", c.brushTextureAngleDeg, 0, 359, "°") { c.brushTextureAngleDeg = it }
+    AdvancedToggle("Texture moves with the brush", c.brushTextureMovesWithBrush) { c.brushTextureMovesWithBrush = it }
+    AdvancedToggle("Texture antialiasing", c.brushTextureAntialias) { c.brushTextureAntialias = it }
+    AdvancedToggle("Invert texture", c.brushTextureInverted) { c.brushTextureInverted = it }
+    AdvancedNote("Textures are applied as alpha masks when the stroke is committed. Solid keeps the original brush. Paper, Canvas, Grain, Noise, Crosshatch, Dots and Fibers create different surface effects.")
+    AdvancedNote("Round keeps continuous strokes. Square, Diamond and Star place repeated stamps along the stroke path. Spacing controls the gap; density adds or removes stamps. Jitter randomizes each stamp's position, size, opacity and angle. Zero jitter keeps stamps uniform.")
+    AdvancedHeading("START / END DYNAMICS")
+    AdvancedSlider("Start thickness", c.brushStartThicknessPct, 1, 200, "%") { c.brushStartThicknessPct = it }
+    AdvancedSlider("End thickness", c.brushEndThicknessPct, 1, 200, "%") { c.brushEndThicknessPct = it }
+    AdvancedSlider("Start opacity", c.brushStartOpacityPct, 0, 100, "%") { c.brushStartOpacityPct = it }
+    AdvancedSlider("End opacity", c.brushEndOpacityPct, 0, 100, "%") { c.brushEndOpacityPct = it }
+    AdvancedSlider("Start fade length", c.brushStartFadePct, 0, 100, "%") { c.brushStartFadePct = it }
+    AdvancedSlider("End fade length", c.brushEndFadePct, 0, 100, "%") { c.brushEndFadePct = it }
+    AdvancedHeading("PRESSURE & SPEED DYNAMICS")
+    AdvancedSlider("Pressure → thickness", c.brushPressureThicknessSensitivity, 0, 100, "%") { c.brushPressureThicknessSensitivity = it }
+    AdvancedSlider("Pressure → opacity", c.brushPressureOpacitySensitivity, 0, 100, "%") { c.brushPressureOpacitySensitivity = it }
+    AdvancedSlider("Speed → thickness", c.brushSpeedThicknessSensitivity, 0, 100, "%") { c.brushSpeedThicknessSensitivity = it }
+    AdvancedSlider("Speed → opacity", c.brushSpeedOpacitySensitivity, 0, 100, "%") { c.brushSpeedOpacitySensitivity = it }
+    AdvancedHeading("STYLUS PRO · TILT / AZIMUTH / CALIBRATION")
+    AdvancedToggle("Tilt controls nib shape", c.stylusTiltEnabled) { c.stylusTiltEnabled = it }
+    AdvancedSlider("Tilt response", c.stylusTiltResponsePct, 0, 100, "%") { c.stylusTiltResponsePct = it }
+    AdvancedToggle("Azimuth controls brush direction", c.stylusAzimuthEnabled) { c.stylusAzimuthEnabled = it }
+    AdvancedToggle("Stylus rotation controls brush direction", c.stylusRotationEnabled) { c.stylusRotationEnabled = it }
+    var minimum by remember { mutableIntStateOf(c.stylusPressureMinimumPct) }
+    var maximum by remember { mutableIntStateOf(c.stylusPressureMaximumPct) }
+    AdvancedSlider("Pressure minimum", minimum, 0, 95, "%") {
+        minimum = it; c.stylusPressureMinimumPct = it
+        if (maximum <= it) { maximum = (it + 1).coerceAtMost(100); c.stylusPressureMaximumPct = maximum }
+    }
+    key(minimum, maximum) {
+        AdvancedSlider("Pressure maximum", maximum, minimum + 1, 100, "%") { maximum = it; c.stylusPressureMaximumPct = it }
+    }
+    AdvancedSlider("Pressure curve", (c.stylusPressureCurve * 100).toInt(), 35, 250, "%") { c.stylusPressureCurve = it / 100f }
+    AdvancedNote("Tilt and azimuth require a compatible stylus and device. Finger input keeps the existing behavior. Pressure calibration remaps the stylus's reported range before thickness and opacity dynamics are applied. A curve above 100% favors firmer pressure; below 100% responds more quickly to light pressure.")
+    AdvancedNote("Pressure sensitivity responds to stylus pressure when supported; finger input uses the device-reported pressure. Speed sensitivity makes faster strokes thinner and/or lighter. Set each slider to 0% to disable that response. Changes apply to the next stroke.")
+}
+
+@Composable
+private fun AdvancedSlider(label: String, initial: Int, min: Int, max: Int, suffix: String, apply: (Int) -> Unit) {
+    var value by remember { mutableFloatStateOf(initial.coerceIn(min, max).toFloat()) }
+    fun set(v: Float) {
+        val next = v.coerceIn(min.toFloat(), max.toFloat())
+        val changed = next.toInt() != value.toInt()
+        value = next
+        if (changed) apply(next.toInt())
+    }
+    Row(Modifier.fillMaxWidth().padding(top = 7.dp)) {
+        Text(label, Modifier.weight(1f), color = InkText, fontSize = 12.sp)
+        Text("${value.toInt()}$suffix", color = MutedText, fontSize = 12.sp)
+    }
+    Row(Modifier.fillMaxWidth().height(34.dp), verticalAlignment = Alignment.CenterVertically) {
+        StepButton(plus = false) { set(value.toInt() - 1f) }
+        IbisSlider(value, min.toFloat()..max.toFloat(), { set(it) }, SliderBlue, false, Modifier.weight(1f).padding(horizontal = 4.dp))
+        StepButton(plus = true) { set(value.toInt() + 1f) }
+    }
+}
+
+@Composable
+private fun AdvancedHeading(text: String) {
+    Text(text, Modifier.padding(top = 14.dp, bottom = 2.dp), color = InkText, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+}
+
+@Composable
+private fun AdvancedNote(text: String) {
+    Text(text, Modifier.padding(top = 8.dp), color = MutedText, fontSize = 12.sp)
+}
+
+@Composable
+private fun AdvancedToggle(label: String, initial: Boolean, apply: (Boolean) -> Unit) {
+    var checked by remember { mutableStateOf(initial) }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, Modifier.weight(1f), color = InkText, fontSize = 12.sp)
+        Switch(checked, { checked = it; apply(it) })
+    }
+}
+
+@Composable
+private fun AdvancedChoice(label: String, options: List<String>, initial: String, apply: (String) -> Unit) {
+    var selected by remember { mutableStateOf(initial) }
+    var open by remember { mutableStateOf(false) }
+    Text(label, Modifier.padding(top = 5.dp), color = InkText, fontSize = 12.sp)
+    Box {
+        Text("$selected  ▾", Modifier.fillMaxWidth().clickable { open = true }.padding(vertical = 10.dp), color = Color(0xFF245C9D), fontSize = 13.sp)
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            options.forEach { option ->
+                DropdownMenuItem(text = { Text(option) }, onClick = { selected = option; open = false; apply(option) })
+            }
+        }
+    }
 }
 
 // ─────────────────────────────────────────────────── pinned controls ───────────────────────────────────────────────────────

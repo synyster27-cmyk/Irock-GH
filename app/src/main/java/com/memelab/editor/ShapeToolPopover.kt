@@ -1,7 +1,5 @@
 package com.memelab.editor
 
-import com.memelab.editor.ui.Studio
-
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
@@ -14,10 +12,20 @@ import android.view.View
 import android.widget.CheckBox
 import android.widget.GridLayout
 import android.widget.LinearLayout
-import android.widget.SeekBar
 import android.widget.Switch
 import android.widget.ScrollView
 import android.widget.TextView
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.unit.dp
 
 /** ibis Paint X-inspired Shape Tool panel. UI state is owned by [ShapeToolState]. */
 class ShapeToolPopover(
@@ -131,19 +139,27 @@ class ShapeToolPopover(
     }
 
     private fun addValueSlider(parent: LinearLayout, title: String, initial: Int, min: Int, max: Int, suffix: String, apply: (Int) -> Unit): TextView {
+        // Label and slider share one group so refresh() can show or hide them together.
+        val group = LinearLayout(context).apply { orientation = VERTICAL }
         val value = TextView(context).apply { text = "$title: $initial$suffix"; textSize = 12.5f; setTextColor(Color.WHITE) }
-        parent.addView(value, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(23)))
-        parent.addView(SeekBar(context).apply {
-            this.max = max-min; progress = (initial-min).coerceIn(0, this.max)
-            Studio.styleSeekBar(this)
-            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                override fun onProgressChanged(bar: SeekBar?, progress: Int, fromUser: Boolean) {
-                    if (fromUser) { val v = progress+min; value.text = "$title: $v$suffix"; apply(v) }
+        group.addView(value, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(23)))
+        group.addView(ComposeView(context).apply {
+            setContent {
+                var current by remember { mutableFloatStateOf(initial.coerceIn(min, max).toFloat()) }
+                fun set(v: Float) {
+                    val next = v.coerceIn(min.toFloat(), max.toFloat())
+                    val whole = next.toInt()
+                    if (whole != current.toInt()) { value.text = "$title: $whole$suffix"; apply(whole) }
+                    current = next
                 }
-                override fun onStartTrackingTouch(bar: SeekBar?) = Unit
-                override fun onStopTrackingTouch(bar: SeekBar?) = Unit
-            })
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    StepButton(plus = false) { set(current.toInt() - 1f) }
+                    IbisSlider(current, min.toFloat()..max.toFloat(), { set(it) }, null, false, Modifier.weight(1f).padding(horizontal = 4.dp))
+                    StepButton(plus = true) { set(current.toInt() + 1f) }
+                }
+            }
         }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(34)))
+        parent.addView(group)
         return value
     }
 

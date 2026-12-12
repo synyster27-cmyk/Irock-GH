@@ -324,6 +324,7 @@ class MemeCanvasView(context: Context) : View(context) {
     var eyedropperReturnTool: CanvasTool? = null
     var eyedropperReturnEraserEnabled: Boolean? = null
     private var gestureStartX = 0f
+    private var rulerStrokeAnchor: PointF? = null
     private var gestureStartY = 0f
     private var lassoPoints = mutableListOf<PointF>()
     private var polygonLastTapTime = 0L
@@ -362,8 +363,7 @@ class MemeCanvasView(context: Context) : View(context) {
             value?.let { state ->
                 val w = artwork?.width ?: 0
                 val h = artwork?.height ?: 0
-                if (state.rulerTransform.centerX == 0f && w > 0) state.rulerTransform.centerX = w / 2f
-                if (state.rulerTransform.centerY == 0f && h > 0) state.rulerTransform.centerY = h / 2f
+                state.ensureLayout(w, h)
             }
             invalidate()
         }
@@ -680,7 +680,7 @@ class MemeCanvasView(context: Context) : View(context) {
     private fun invalidateBrushSegment(x0: Float, y0: Float, x1: Float, y1: Float) {
         val activeRuler = rulerState?.activeRuler
         val hasSymmetryCopies =
-            activeRuler == "Mirror" || activeRuler == "Kaleidoscope" ||
+            activeRuler == "Mirror" || activeRuler == "Quad" || activeRuler == "Kaleidoscope" || activeRuler == "Array" || activeRuler == "Perspective" ||
             stage21RulerMode in setOf("Symmetry", "Radial", "Multi-axis Symmetry")
         if (hasSymmetryCopies) {
             invalidate()
@@ -993,8 +993,20 @@ class MemeCanvasView(context: Context) : View(context) {
     fun redoSelection() { if (selectionRedo.isNotEmpty()) { selectionUndo.addLast(snapshotSelection()); restoreSelection(selectionRedo.removeLast()) } }
     private fun refreshSelectionState() {
         val b = selectionMask ?: return
-        val buf = ByteBuffer.allocate(b.rowBytes * b.height); b.copyPixelsToBuffer(buf)
-        hasSelection = buf.array().any { (it.toInt() and 255) > 0 }
+        // Scan one row at a time. A full-document ByteBuffer here needlessly duplicates
+        // the selection mask and is particularly costly on low-memory phones.
+        val row = IntArray(b.width)
+        var found = false
+        loop@ for (y in 0 until b.height) {
+            b.getPixels(row, 0, b.width, 0, y, b.width, 1)
+            for (x in row.indices) {
+                if (((row[x] ushr 24) and 255) > 0 || (row[x] and 255) > 0) {
+                    found = true
+                    break@loop
+                }
+            }
+        }
+        hasSelection = found
         onSelectionStateChanged?.invoke()
     }
     /** True when the Selection Layer row (not a paint layer) is the active layer in the Layer panel. */
@@ -1126,21 +1138,54 @@ class MemeCanvasView(context: Context) : View(context) {
     /** Selects the visible (non-transparent) pixels on the active raster layer. */
     fun selectOpaquePixelsFromActiveLayer(): Boolean {
         val bitmap = activeBitmap ?: return false
+        if (bitmap.isRecycled || bitmap.width <= 0 || bitmap.height <= 0) return false
         ensureSelectionMask()
         val mask = selectionMask ?: return false
-        val pixels = IntArray(bitmap.width * bitmap.height)
-        bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
-        val coverage = IntArray(pixels.size)
+        if (mask.isRecycled || mask.width <= 0 || mask.height <= 0) return false
+
+        // Never allocate a full-canvas pixel array here. On a 3000 x 3000 image the
+        // previous implementation allocated two 36 MB IntArrays before taking the
+        // selection undo snapshot. Process rows and map dimensions safely instead.
+        val sourceWidth = bitmap.width
+        val sourceHeight = bitmap.height
+        val targetWidth = mask.width
+        val targetHeight = mask.height
+        val sourceRow = IntArray(sourceWidth)
+        val targetRow = IntArray(targetWidth)
         var found = false
-        for (i in pixels.indices) {
-            val alpha = (pixels[i] ushr 24) and 255
-            coverage[i] = Color.argb(alpha, 255, 255, 255)
-            if (alpha > 0) found = true
+
+        // First pass: determine whether there is anything to select without changing
+        // the existing selection if the active layer is fully transparent.
+        for (y in 0 until targetHeight) {
+            val sourceY = ((y.toLong() * sourceHeight) / targetHeight).toInt().coerceIn(0, sourceHeight - 1)
+            bitmap.getPixels(sourceRow, 0, sourceWidth, 0, sourceY, sourceWidth, 1)
+            for (x in 0 until targetWidth) {
+                val sourceX = ((x.toLong() * sourceWidth) / targetWidth).toInt().coerceIn(0, sourceWidth - 1)
+                if (((sourceRow[sourceX] ushr 24) and 255) > 0) {
+                    found = true
+                    break
+                }
+            }
+            if (found) break
         }
         if (!found) return false
+
         saveSelectionUndo()
-        mask.setPixels(coverage, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
-        refreshSelectionState(); invalidate(); return true
+        // Second pass: stream alpha coverage directly into the existing mask.
+        for (y in 0 until targetHeight) {
+            val sourceY = ((y.toLong() * sourceHeight) / targetHeight).toInt().coerceIn(0, sourceHeight - 1)
+            bitmap.getPixels(sourceRow, 0, sourceWidth, 0, sourceY, sourceWidth, 1)
+            for (x in 0 until targetWidth) {
+                val sourceX = ((x.toLong() * sourceWidth) / targetWidth).toInt().coerceIn(0, sourceWidth - 1)
+                val alpha = (sourceRow[sourceX] ushr 24) and 255
+                targetRow[x] = Color.argb(alpha, 255, 255, 255)
+            }
+            mask.setPixels(targetRow, 0, targetWidth, 0, y, targetWidth, 1)
+        }
+        hasSelection = true
+        onSelectionStateChanged?.invoke()
+        invalidate()
+        return true
     }
 
     /** Selection Area toolbar hook: invert the current raster mask. */
@@ -1559,7 +1604,7 @@ class MemeCanvasView(context: Context) : View(context) {
     private fun invalidateBrushTiles(points: List<PointF>, size: Float, docWidth: Int, docHeight: Int) {
         val tree = layerTreeModel ?: return
         if (points.isEmpty()) return
-        val symmetry = rulerState?.activeRuler in setOf("Mirror", "Kaleidoscope") ||
+        val symmetry = rulerState?.activeRuler in setOf("Mirror", "Quad", "Kaleidoscope", "Array", "Perspective") ||
             stage21RulerMode in setOf("Symmetry", "Radial", "Multi-axis Symmetry")
         if (symmetry) {
             LayerTreeRenderer.invalidateTreeRegionCache(tree)
@@ -3026,9 +3071,16 @@ class MemeCanvasView(context: Context) : View(context) {
             }
         }
         if (activeTool == CanvasTool.BRUSH) {
+            val symmetryRuler = rulerState
+            if (symmetryRuler != null && symmetryRuler.activeRuler == "Perspective" && event.actionMasked == MotionEvent.ACTION_DOWN) {
+                symmetryRuler.ensureLayout(bitmap.width, bitmap.height)
+                symmetryRuler.perspectiveAnchor = PointF(x, y)
+            }
             val ruler = rulerState
             if (ruler != null && ruler.activeRuler in setOf("Straight", "Circular", "Elliptical", "Radial")) {
-                val snapped = snapPointToRuler(PointF(x, y), ruler); x = snapped.x.coerceIn(0f, (bitmap.width - 1).toFloat()); y = snapped.y.coerceIn(0f, (bitmap.height - 1).toFloat())
+                ruler.ensureLayout(bitmap.width, bitmap.height)
+                if (event.actionMasked == MotionEvent.ACTION_DOWN || rulerStrokeAnchor == null) rulerStrokeAnchor = PointF(x, y)
+                val snapped = snapPointToRuler(PointF(x, y), ruler, rulerStrokeAnchor); x = snapped.x.coerceIn(0f, (bitmap.width - 1).toFloat()); y = snapped.y.coerceIn(0f, (bitmap.height - 1).toFloat())
             }
         }
         when (event.actionMasked) {
@@ -4369,11 +4421,7 @@ class MemeCanvasView(context: Context) : View(context) {
         }
         val matrix = Matrix()
         transforms.forEach { transform ->
-            matrix.setValues(floatArrayOf(
-                transform.a, transform.c, transform.translateX,
-                transform.b, transform.d, transform.translateY,
-                0f, 0f, 1f
-            ))
+            matrix.setValues(transform.values())
             target.drawBitmap(source, matrix, paint)
         }
         if (!source.isRecycled) source.recycle()
@@ -4383,8 +4431,7 @@ class MemeCanvasView(context: Context) : View(context) {
     /** Initialize the symmetry origin at the document center until the user moves the guide. */
     private fun ensureRulerTransformCenter(bitmap: Bitmap) {
         val ruler = rulerState ?: return
-        if (ruler.rulerTransform.centerX == 0f) ruler.rulerTransform.centerX = bitmap.width / 2f
-        if (ruler.rulerTransform.centerY == 0f) ruler.rulerTransform.centerY = bitmap.height / 2f
+        ruler.ensureLayout(bitmap.width, bitmap.height)
     }
 
     /**
@@ -4472,14 +4519,10 @@ class MemeCanvasView(context: Context) : View(context) {
         }
         drawSource()
         val ruler = rulerState
-        if (ruler != null && ruler.activeRuler in setOf("Mirror", "Kaleidoscope")) {
+        if (ruler != null && ruler.activeRuler in setOf("Mirror", "Quad", "Kaleidoscope", "Array", "Perspective")) {
             getRulerSymmetryTransforms(ruler).drop(1).forEach { transform ->
                 val matrix = Matrix().apply {
-                    setValues(floatArrayOf(
-                        transform.a, transform.c, transform.translateX,
-                        transform.b, transform.d, transform.translateY,
-                        0f, 0f, 1f
-                    ))
+                    setValues(transform.values())
                 }
                 val save = target.save()
                 target.concat(matrix)
@@ -4800,7 +4843,7 @@ class MemeCanvasView(context: Context) : View(context) {
         // Apply symmetry once, after brush dynamics and texture, so every reflected
         // copy receives identical stamp shape, pressure, taper, jitter and texture.
         val symmetryState = rulerState
-        if (symmetryState != null && symmetryState.activeRuler in setOf("Mirror", "Kaleidoscope")) {
+        if (symmetryState != null && symmetryState.activeRuler in setOf("Mirror", "Quad", "Kaleidoscope", "Array", "Perspective")) {
             val symmetricStroke = renderRulerSymmetryCopies(stroke, symmetryState)
             if (symmetricStroke !== stroke) {
                 strokeBitmap = symmetricStroke

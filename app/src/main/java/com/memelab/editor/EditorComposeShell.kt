@@ -216,7 +216,7 @@ data class EditorShellCallbacks(
     val getBrushPresetSize: (String) -> Float? = { null },
     val getBrushFavorites: () -> Set<String> = { emptySet() },
     val toggleBrushFavorite: (String) -> Unit = {},
-    val createBrushSettingsPanel: () -> android.view.View? = { null },
+    val brushCanvas: MemeCanvasView? = null,
     // Hosts the existing View-based tool panels (Selection, Stabilizer, Shape, Ruler) inside the Compose popover.
     val createToolPanel: (EditorPopover) -> android.view.View? = { null },
     val vectorToolAccess: VectorToolAccess? = null,

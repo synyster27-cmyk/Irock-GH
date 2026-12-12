@@ -155,12 +155,10 @@ class IbisTransformPanel(
         row.addView(left, LinearLayout.LayoutParams(0, -1, 1f))
 
         val right = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
-        fun iconButton(kind: Int, onClick: () -> Unit) = ImageView(context).apply {
-            setImageDrawable(GlyphDrawable(kind)); setPadding(dp(8), dp(8), dp(8), dp(8)); setOnClickListener { onClick() }
-        }
-        right.addView(iconButton(GlyphDrawable.CHECK) { close(apply = true) }, LinearLayout.LayoutParams(dp(52), dp(52)))
+        fun iconButton(kind: Int, description: String, onClick: () -> Unit) = TransformActionButton(context, kind, description, onClick)
+        right.addView(iconButton(TransformActionButton.APPLY, "Apply transform") { close(apply = true) }, LinearLayout.LayoutParams(dp(48), dp(48)))
         right.addView(View(context), LinearLayout.LayoutParams(1, 0, 1f))
-        right.addView(iconButton(GlyphDrawable.CLOSE) { close(apply = false) }, LinearLayout.LayoutParams(dp(52), dp(52)))
+        right.addView(iconButton(TransformActionButton.CANCEL, "Cancel transform") { close(apply = false) }, LinearLayout.LayoutParams(dp(48), dp(48)))
         row.addView(right, LinearLayout.LayoutParams(dp(52), -1))
 
         sheet.addView(row, LinearLayout.LayoutParams(-1, 0, 1f))
@@ -245,35 +243,17 @@ class IbisTransformPanel(
         setOnClickListener { onClick() }
     }
 
-    /** Classic ibis look: big title + value, then a black round [−] button, thick blue slider, black round [+] button. */
+    /** Shared Ibis slider appearance used by the brush controls, with live value and step buttons. */
     private fun slider(title: String, lo: Float, hi: Float, initial: Float, stepUnit: Float, format: (Float) -> String, onRelease: () -> Unit = {}, onChange: (Float) -> Unit) {
-        val header = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        val value = TextView(context).apply { text = format(initial); setTextColor(Color.rgb(225, 225, 225)); textSize = 16f; gravity = Gravity.END }
-        header.addView(label(title), LinearLayout.LayoutParams(0, -2, 1f))
-        header.addView(value)
-        body.addView(header, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
-
-        val resolution = 10f // progress ticks per unit
-        val bar = SeekBar(context).apply {
-            Studio.styleSeekBar(this)
-            this.max = ((hi - lo) * resolution).toInt().coerceAtLeast(1)
-            progress = ((initial - lo) * resolution).toInt().coerceIn(0, this.max)
-        }
-        bar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
-                val v = lo + progress / resolution
-                value.text = format(v); onChange(v)
-            }
-            override fun onStartTrackingTouch(seekBar: SeekBar?) {}
-            override fun onStopTrackingTouch(seekBar: SeekBar?) { onRelease() }
-        })
-        val line = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        val step = (stepUnit * resolution).toInt().coerceAtLeast(1)
-        line.addView(circleButton("−", 26f) { bar.progress = (bar.progress - step).coerceIn(0, bar.max); onRelease() }, LinearLayout.LayoutParams(dp(42), dp(42)))
-        line.addView(bar, LinearLayout.LayoutParams(0, dp(42), 1f).apply { leftMargin = dp(4); rightMargin = dp(4) })
-        line.addView(circleButton("+", 26f) { bar.progress = (bar.progress + step).coerceIn(0, bar.max); onRelease() }, LinearLayout.LayoutParams(dp(42), dp(42)))
-        body.addView(line, LinearLayout.LayoutParams(-1, -2))
-        setters.add { v -> bar.progress = ((v - lo) * resolution).toInt().coerceIn(0, bar.max) }
+        val control = IbisSliderControl(
+            context = context, title = title, initial = initial,
+            minValue = lo, maxValue = hi, step = stepUnit,
+            formatValue = format,
+            onChange = { value, _ -> onChange(value) },
+            onRelease = onRelease
+        )
+        body.addView(control, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+        setters.add { value -> control.setValue(value) }
     }
 
     /** Operation ↻ button: put Translation / Scale / Angle back to 0 / 100% / 0°. */
@@ -297,13 +277,9 @@ class IbisTransformPanel(
         // Operation row: view fit (magnifier) and reset-transform (rotate arrow), like ibis.
         val opRow = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         opRow.addView(label("Operation", 20f), LinearLayout.LayoutParams(0, -2, 1f))
-        fun opButton(kind: Int, onClick: () -> Unit) = ImageView(context).apply {
-            setImageDrawable(GlyphDrawable(kind)); setPadding(dp(9), dp(9), dp(9), dp(9))
-            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.BLACK); setStroke(dp(1), Color.rgb(90, 90, 90)) }
-            setOnClickListener { onClick() }
-        }
-        opRow.addView(opButton(GlyphDrawable.SEARCH) { canvas.resetViewport() }, LinearLayout.LayoutParams(dp(46), dp(46)))
-        opRow.addView(opButton(GlyphDrawable.ROTATE) { resetTranslateValues() }, LinearLayout.LayoutParams(dp(46), dp(46)).apply { leftMargin = dp(6) })
+        fun opButton(kind: Int, description: String, onClick: () -> Unit) = TransformActionButton(context, kind, description, onClick)
+        opRow.addView(opButton(TransformActionButton.FIT, "Fit canvas to view") { canvas.resetViewport() }, LinearLayout.LayoutParams(dp(44), dp(44)))
+        opRow.addView(opButton(TransformActionButton.RESET, "Reset transform values") { resetTranslateValues() }, LinearLayout.LayoutParams(dp(44), dp(44)).apply { leftMargin = dp(6) })
         body.addView(opRow, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
 
         val repeatRow = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
@@ -423,4 +399,66 @@ private class GlyphDrawable(private val kind: Int) : Drawable() {
     override fun setAlpha(alpha: Int) { p.alpha = alpha }
     override fun setColorFilter(cf: ColorFilter?) { p.colorFilter = cf }
     @Deprecated("Deprecated in Java") override fun getOpacity() = PixelFormat.TRANSLUCENT
+}
+
+
+/** Modern, crisp transform-workspace actions matching the compact filter-panel controls. */
+private class TransformActionButton(
+    context: Context,
+    private val symbol: Int,
+    description: String,
+    action: () -> Unit
+) : View(context) {
+    companion object { const val APPLY = 0; const val CANCEL = 1; const val FIT = 2; const val RESET = 3 }
+    private val density = resources.displayMetrics.density
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.WHITE
+        style = Paint.Style.STROKE
+        strokeWidth = 2.15f * density
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+    }
+    init {
+        isClickable = true
+        isFocusable = true
+        contentDescription = description
+        val shape = GradientDrawable().apply {
+            setColor(Color.argb(48, 20, 20, 20))
+            cornerRadius = 11f * density
+        }
+        background = android.graphics.drawable.RippleDrawable(
+            ColorStateList.valueOf(Color.argb(65, 255, 255, 255)), shape, null
+        )
+        setOnClickListener { action() }
+    }
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        val cx = width / 2f; val cy = height / 2f; val u = density
+        val path = Path()
+        when (symbol) {
+            APPLY -> {
+                path.moveTo(cx - 8.5f*u, cy + .2f*u)
+                path.lineTo(cx - 2.5f*u, cy + 6.5f*u)
+                path.lineTo(cx + 9.5f*u, cy - 7.5f*u)
+                canvas.drawPath(path, paint)
+            }
+            CANCEL -> {
+                canvas.drawLine(cx - 6.5f*u, cy - 6.5f*u, cx + 6.5f*u, cy + 6.5f*u, paint)
+                canvas.drawLine(cx + 6.5f*u, cy - 6.5f*u, cx - 6.5f*u, cy + 6.5f*u, paint)
+            }
+            FIT -> {
+                val r = 6.2f*u
+                canvas.drawCircle(cx - 1.5f*u, cy - 1.5f*u, r, paint)
+                canvas.drawLine(cx + 3f*u, cy + 3f*u, cx + 9f*u, cy + 9f*u, paint)
+            }
+            RESET -> {
+                val r = 8.2f*u
+                canvas.drawArc(RectF(cx-r, cy-r, cx+r, cy+r), 42f, 292f, false, paint)
+                path.moveTo(cx + 7.1f*u, cy - 10.2f*u)
+                path.lineTo(cx + 10.3f*u, cy - 3.8f*u)
+                path.lineTo(cx + 3.3f*u, cy - 4.2f*u)
+                canvas.drawPath(path, paint)
+            }
+        }
+    }
 }
