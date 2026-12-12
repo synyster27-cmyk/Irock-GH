@@ -77,6 +77,7 @@ class IbisFilterPanel(
     private var source: Bitmap? = null
     private var original: IntArray? = null
     private var current: FilterDef? = null
+    private var selectedFilterId: String? = null
     private var values = IntArray(2)
     private var selectedTab = 0
     private var closed = false
@@ -184,7 +185,7 @@ class IbisFilterPanel(
         thumbViews.forEach { (filterId, v) ->
             v.foreground = GradientDrawable().apply {
                 setColor(Color.TRANSPARENT)
-                setStroke(dp(if (filterId == current?.id) 3 else 1), if (filterId == current?.id) Color.rgb(106, 166, 240) else Color.rgb(30, 30, 30))
+                setStroke(dp(if (filterId == selectedFilterId) 3 else 1), if (filterId == selectedFilterId) Color.rgb(106, 166, 240) else Color.rgb(30, 30, 30))
                 cornerRadius = dpf(3f)
             }
         }
@@ -226,6 +227,7 @@ class IbisFilterPanel(
 
     private fun select(def: FilterDef) {
         current = def
+        selectedFilterId = def.id
         values = defaults(def)
         lastResult?.recycle(); lastResult = null; lastKey = null
         refreshThumbBorders()
