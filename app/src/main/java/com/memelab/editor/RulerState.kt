@@ -154,7 +154,7 @@ fun snapPointToRuler(point: PointF, state: RulerState, anchor: PointF? = null): 
             PointF(start.x + c * along, start.y + s * along)
         }
         "Radial" -> {
-            var angle = atan2(start.y - t.centerY, start.x - t.centerX)
+            var angle = atan2(start.y - t.centerY, start.x - t.centerX).toDouble()
             val phase = Math.toRadians(state.radialPhase.toDouble())
             val step = 2.0 * PI / state.radialDivision.coerceAtLeast(2)
             angle = phase + kotlin.math.round((angle - phase) / step) * step
