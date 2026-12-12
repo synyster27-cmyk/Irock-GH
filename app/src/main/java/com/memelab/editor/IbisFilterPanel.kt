@@ -184,7 +184,7 @@ class IbisFilterPanel(
         thumbViews.forEach { (filterId, v) ->
             v.foreground = GradientDrawable().apply {
                 setColor(Color.TRANSPARENT)
-                setStroke(dp(if (filterId == current?.filterId) 3 else 1), if (filterId == current?.filterId) Color.rgb(106, 166, 240) else Color.rgb(30, 30, 30))
+                setStroke(dp(if (filterId == current?.id) 3 else 1), if (filterId == current?.id) Color.rgb(106, 166, 240) else Color.rgb(30, 30, 30))
                 cornerRadius = dpf(3f)
             }
         }
