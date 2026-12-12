@@ -1,0 +1,27 @@
+AVA Stage 16F — Shape Tool Canvas Integration
+
+This stage completes the Stage 16E Shape Tool by connecting the toolbar state to the live
+MemeCanvasView pointer pipeline.
+
+Implemented
+- Shape Tool selections activate the canvas vector-shape interaction mode; OFF returns to
+  the brush unless Smart Shape remains enabled.
+- Live document-space previews update while the pointer moves.
+- All 10 drawable presets are generated as editable VectorCommand paths: Line, Rectangle,
+  Circle, Polygon, Arrow, Ellipse, Rounded Rectangle, Bezier Curve, Polyline and Speech Bubble.
+- Polygon side count and rounded-rectangle corner radius are applied to generated geometry.
+- Fill applies to supported closed shapes; previews show translucent fill before commit.
+- Smart Shape uses configurable hold delay and recognition switches for straight lines,
+  circles/ellipses, triangles and rectangle/polygon outlines. A delayed recognition pass can
+  update the preview while the pointer is still held; pointer-up performs final recognition.
+- Committed shapes are editable vector objects on the active vector layer, not flattened
+  into the raster artwork.
+- Vector document state is now included in the existing layer-stack undo/redo snapshots,
+  so shape commits can be undone and redone in the same chronological history.
+- Existing legacy Vector Tools remain available when the Shape Tool is OFF.
+
+Validation
+- Shape geometry tests cover all drawable presets and Smart Shape line, circle, ellipse,
+  rectangle, triangle and polygon recognition.
+- ZIP integrity is checked for the delivered archive.
+- Full Android Gradle build and physical-device gesture testing were not available here.

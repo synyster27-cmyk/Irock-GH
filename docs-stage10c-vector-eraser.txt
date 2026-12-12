@@ -1,0 +1,12 @@
+Ava – Stage 10C: Vector Eraser
+
+Added a dedicated Vector Eraser canvas mode with two operations:
+- Entire Line: removes the vector object touched by the eraser.
+- Up to Intersection: finds the nearest crossing with another visible vector object and removes the intervening span from the touched path. The remaining portions are retained as editable path segments.
+
+Added configurable eraser hit radius (4–200 document pixels) in the Vector Tools menu. The eraser operates on vector objects only; raster layers are not modified. Locked vector layers are protected. Vector objects remain editable and serializable after trimming.
+
+Limitations:
+- Intersection trimming uses a flattened approximation of curves for hit testing and writes the retained portions back as line segments. It preserves visual geometry approximately, but does not retain the original Bézier control handles for a trimmed object.
+- If no crossing is found, Up to Intersection leaves the object unchanged.
+- Full vector undo/redo integration and sophisticated multi-contour/closed-shape topology are not included in this stage.

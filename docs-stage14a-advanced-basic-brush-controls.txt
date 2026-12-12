@@ -1,0 +1,16 @@
+Ava – Stage 14A: Advanced Basic Brush Controls
+
+Added to the Brush tool:
+- Brush opacity control (1–100%).
+- Edge hardness control (0–100%).
+- Brush size control (2–200 px) in the same Brush Settings panel.
+- Live application of settings to subsequent brush strokes.
+- Settings are passed into the existing BrushTool paint configuration.
+
+Notes and limitations:
+- Hardness is implemented through edge blur/softness and its effect varies by brush style.
+- Pro Pen remains intentionally crisp and does not use the hardness blur adjustment.
+- This stage does not add pressure/speed dynamics, start/end fade, jitter, texture editing, or custom brush creation; those are later stages.
+- The existing eraser settings remain independent.
+
+Validation: ZIP integrity checked. Android Gradle compilation and device testing were not performed.

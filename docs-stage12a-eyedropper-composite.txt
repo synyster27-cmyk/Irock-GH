@@ -1,0 +1,12 @@
+Stage 12A – Eyedropper Canvas-Composite Sampling
+
+Added a sampling-source selector when opening the Eyedropper tool:
+- Canvas (all visible layers): samples the fully rendered document composite, including visible raster/image layers, hierarchy/folder rendering, blend/opacity effects, and vector content.
+- Current Layer: samples pixels from the active raster/image layer only.
+
+The sampled color updates the existing brush color and color-picked callback. Sampling is permitted when the active layer is locked because the eyedropper does not modify layer pixels. Temporary composite bitmaps are recycled after sampling.
+
+Limitations:
+- The Canvas mode samples the rendered document layer composite; the editor's external display/background outside the document is not sampled.
+- This stage does not add long-press quick eyedropper, magnifier, or layer-under-pointer identification.
+- Android compilation and device testing have not been performed.

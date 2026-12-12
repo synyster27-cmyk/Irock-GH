@@ -1,0 +1,27 @@
+Ava Stage 10B – Vector Editing
+
+Implemented on top of Stage 10A:
+- Vector shape drawing now creates editable vector objects on the active vector layer instead of painting the shape into the raster bitmap.
+- Rectangle, ellipse (cubic Bezier path), and line drawing.
+- Vector object selection with visible selection bounds.
+- Drag selected objects to move them.
+- Multi-select toggle; tap objects to add/remove them from the selection.
+- Select all, duplicate, delete, bring to front, send to back.
+- Scale selected objects by 10% increments and rotate by 15-degree increments.
+- Horizontal and vertical flip around the selected objects' combined bounds.
+- Vertex editing mode with draggable path endpoint nodes.
+- Existing Stage 10A vector serialization and rasterization retained.
+
+How to use:
+1. Open Tools > Vector.
+2. Choose Draw Rectangle, Draw Ellipse, or Draw Line. Drag on canvas.
+3. Reopen Vector and choose Select / Transform Objects. Tap an object and drag to move it.
+4. Choose Multi-select Objects to toggle multi-selection, then tap additional objects.
+5. Choose Edit Vertices, then tap a selected object's visible endpoint node and drag it.
+6. Use the other Vector menu actions to duplicate, delete, reorder, scale, rotate, flip, or rasterize.
+
+Limitations:
+- Vertex mode currently exposes path endpoints; Bezier control handles are not yet directly editable.
+- Scale and rotation are menu increments rather than free two-finger gestures.
+- Vector editing operations are not yet integrated into a dedicated vector undo/redo history.
+- Android Gradle compilation and device testing were not performed.

@@ -1,0 +1,25 @@
+AVA STAGE 15A — ADVANCED TRANSLATE / SCALE
+
+Implemented:
+- Precision Transform panel with Move X and Move Y incremental pixel controls.
+- Zoom adjustment control (incremental scale changes).
+- Angle adjustment control (incremental degree changes).
+- Interpolation selector with the six ibis Paint-style labels: Nearest Neighbor, Average Pixel, Bilinear, Bicubic, Lanczos 2, Lanczos 3.
+- Show Frame around Object toggle.
+- Existing gesture transform (move, corner scale, rotation handle) and Apply/Cancel flow retained.
+- Bitmap filtering preference applied to paint and image layer rendering.
+
+Important rendering limitation:
+Android Canvas bitmap drawing exposes nearest-neighbor sampling and filtered sampling through Paint.isFilterBitmap. It does not provide separate built-in Average Pixel, Bicubic, Lanczos 2, or Lanczos 3 resamplers. In this stage, Nearest Neighbor disables bitmap filtering; the other five selector entries enable Android's filtered sampling. The labels are present for workflow compatibility, but those five methods are not yet mathematically distinct. A custom resampling engine is required for true six-method parity.
+
+Scope:
+- Precision controls adjust the active layer's existing transform matrix; they do not destructively resample the layer bitmap.
+- X/Y controls are incremental document-pixel adjustments from the current position.
+- Zoom is incremental around the transformed layer center.
+- Angle is incremental around the transformed layer center.
+- Frame visibility is a canvas display toggle.
+- Perspective, mesh, repeat, multi-layer canvas transform, and folder transform are not part of Stage 15A.
+
+Validation:
+- ZIP integrity checked with unzip -t.
+- Android Gradle compilation and device testing not performed.

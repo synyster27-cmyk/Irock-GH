@@ -1,0 +1,5 @@
+Stage 17L — AVA App Launcher Icon
+
+Replaced the previous placeholder M monogram with the supplied ornate white A mark. The launcher uses a clean solid blue (#1877F2) background and a centered white A, matching the familiar high-contrast letter-on-color app-icon treatment. Added Android adaptive icon layers for API 26+ and density-specific legacy launcher PNGs for older Android versions. Both standard and round launcher icon resources point to the new artwork.
+
+The source image background/glow was removed; the white letterform is retained with antialiased edges.

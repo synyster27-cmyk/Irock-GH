@@ -1,0 +1,27 @@
+Stage 12A – Advanced Eyedropper System
+
+Based on Stage 12A Eyedropper Composite.
+
+Added:
+- Quick Eyedropper gesture: press and hold on the canvas while using the Brush tool; the brush stroke is discarded and sampling mode opens.
+- Long-press sampling while the Eyedropper tool is active.
+- Circular magnifier preview with pixel grid and highlighted sampled pixel.
+- Sampling preview follows the finger while held.
+- Second-finger touch cancels quick sampling.
+- Configurable activation delay (150–900 ms).
+- Magnifier can be enabled or disabled in Advanced settings.
+- Existing Canvas (all visible layers) and Current Layer sampling modes are retained.
+- Sampling remains available when the active layer is locked.
+
+Interaction:
+- Tap with Eyedropper: sample on release.
+- Hold with Eyedropper: magnifier appears after the configured delay; release samples.
+- Hold with Brush: quick Eyedropper activates after the delay; release samples and returns to Brush.
+- Move significantly before the delay while using Brush: long-press is cancelled and normal brush drawing continues.
+- Touch with a second finger: cancels long-press activation.
+
+Limitations:
+- Magnifier displays a circular pixel-grid preview, not a separate floating loupe window.
+- Current Layer sampling uses the active raster/image layer; vector-only active layers fall back to the document bitmap where available.
+- Layer-under-pointer identification and direct layer switching are not included in this stage.
+- No Android Gradle build or device test was run in this environment.

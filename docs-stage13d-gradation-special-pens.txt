@@ -1,0 +1,23 @@
+Ava – Stage 13D: Gradation Special Pens
+
+Added two touchscreen gradient tools to Special Pen:
+
+1. Parallel Gradation Pen
+   - Drag to define the linear gradient direction.
+   - Applies the active brush color fading to transparency across the canvas.
+
+2. Concentric Gradation Pen
+   - Touch/drag from the gradient center outward to set the radius.
+   - Applies a radial foreground-to-transparent gradient.
+
+Shared controls:
+- Opacity: 1–100%.
+- Reverse gradient direction.
+- Live translucent preview while dragging, with start/end guide markers.
+- Applies to the active raster layer and uses the existing undo history.
+
+Notes / limitations:
+- Uses the current brush color and fades to transparency; there is no separate secondary-color picker in this stage.
+- Gradient covers the active raster layer's canvas bounds; it is not clipped to a brush stroke or selection.
+- Current active raster layer only; vector layers and multi-layer composite application are not supported.
+- Android compilation and device testing have not been performed.

@@ -1,0 +1,20 @@
+Stage 16D – Stabilizer Toolbar
+
+Adds the Stabilizer toolbar control directly after Selection Area. The floating panel exposes a 0–10 stabilizer level, Realtime/After method, Force Fade, and start/end fade lengths.
+
+StabilizerState.syncToCanvas() currently connects Realtime smoothing to MemeCanvasView.stabilizer and Force Fade to the existing brush start/end fade percentages. After-mode processing is provided as a typed helper for later connection to the brush stroke commit path.
+
+New files:
+- StabilizerState.kt
+- StabilizerButton.kt
+- StabilizerPopover.kt
+- tools/StabilizerStrokeProcessor.kt
+
+The panel uses the same mutually exclusive top-toolbar popup behavior as View Menu and Selection Area.
+
+Stage 16D follow-up — After-mode pointer-up integration:
+- MemeCanvasView now records raw brush coordinates while Stabilizer Method is set to After.
+- On ACTION_UP (and the existing cancel/finish path), the final pointer coordinate is included when needed, then finalizeAfterStrokeSmoothing() runs before commitBrushStroke().
+- Smoothed coordinates replace the raw point list used by the existing variable-width/texture renderer; pressure and speed samples remain aligned with their original points.
+- Realtime mode continues to use the existing low-latency BrushStabilizationEngine during ACTION_MOVE.
+- StabilizerState.syncToCanvas now sends both the level and method to the canvas, rather than disabling the level in After mode.

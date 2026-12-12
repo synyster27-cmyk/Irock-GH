@@ -1,0 +1,16 @@
+Additional material pack license
+===============================
+
+Pack: Seamless Space Backgrounds (Small 512x512; resized to 256x256)
+Author: Screaming Brain Studios
+License: CC0 1.0 Universal (Public Domain)
+Source: https://screamingbrainstudios.itch.io/seamless-space-backgrounds
+License text supplied inside the original archive confirms CC0/Public Domain.
+
+CC0 1.0 Universal: https://creativecommons.org/publicdomain/zero/1.0/
+
+Neon Stickers (Outline / Filled)
+  Procedurally drawn in code by NeonStickerGenerator.kt. No third-party artwork; nothing to attribute.
+
+Grunge Textures (Pixel Dissolve, Dry Brush Gray)
+  Images supplied by the app owner (resized to 1024x1024). Pixel Dissolve is a one-off gradient mask, not a seamless tile.

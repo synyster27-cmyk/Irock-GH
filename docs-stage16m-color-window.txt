@@ -1,0 +1,11 @@
+Stage 16M — Bottom Toolbar Color Swatch and Color Window
+
+- Added the fourth bottom-toolbar button immediately after Tool / Brush Properties.
+- Added a 36dp rounded color swatch, thin translucent border, and white open-state ring.
+- Added a floating dark Color window with an interactive hue ring / saturation-value box, Old/New previews, HSB and RGB sliders, preset/user palette, save-color action, and canvas eyedropper action.
+- The active color is shared through MemeCanvasView.activeColor / brushColor, so brush strokes, fill tools, vector drawing, and newly created text use the selected color.
+- Color changes update the swatch and recent color history. User palette colors are saved in SharedPreferences.
+- Pick from Canvas temporarily activates the existing canvas eyedropper and restores the previous drawing tool and eraser state after sampling.
+- Removed the older duplicate Color action from the scrolling toolbar; the new swatch is the dedicated Color control.
+
+Validation: ZIP integrity checked. Source-level Kotlin parser screening was attempted, but a full Android compile was unavailable because this project folder has no Gradle wrapper and no system Gradle/Android SDK build environment. Device behavior remains unverified.

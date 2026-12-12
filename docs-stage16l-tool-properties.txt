@@ -1,0 +1,12 @@
+AVA Stage 16L — Bottom Tool / Brush Properties
+
+- Added the third circular bottom-toolbar button immediately after Tool Selector.
+- Added a dark floating Tool / Brush Properties popup anchored above the button.
+- Brush and Eraser controls edit their independent size and opacity values and preserve independent preset state.
+- Brush presets: Hard Pen, Soft Pen, Airbrush and Marker; Eraser presets: Eraser Hard and Eraser Soft.
+- Smudge and Blur expose Thickness and Strength.
+- Bucket and Magic Wand expose Color Tolerance and Expand / Shrink.
+- Other tools expose fallback Size and Strength controls.
+- Added a 24x24 monoline sliders icon and popup-open highlight.
+- Popup closes on outside tap; opening Tool Select closes the properties popup.
+- Brush and eraser drawing size range was extended to 1–300 document pixels to match the new properties slider.

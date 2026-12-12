@@ -1,0 +1,15 @@
+Ava Stage 7A — Soften / Blur brush parameters
+
+Starting point: Ava-Stage-6B-Smudge-Engine.zip.
+
+Implemented:
+- Independent Soften brush opacity (multiplies the blur blend weight; does not alter Smudge).
+- Blurring shape selector: Round and Square.
+- Blurring degree control (scales the blur kernel radius independently of brush strength).
+- Start, Middle, and End blur controls, interpolated along the stroke distance.
+- Jitter control, applying deterministic per-stamp variation to the blur degree for repeatable undo/replay behavior.
+- Existing brush size, strength, edge hardness, selection restriction, and Alpha Lock flow retained.
+
+Not included in Stage 7A: texture controls, pressure/speed response, persistence of new settings across app restarts, or Stage 7B/7C features.
+
+Validation performed: source references checked; XML resources parsed; ZIP archive integrity checked. Full Android Gradle compilation and device testing were not performed in this environment.

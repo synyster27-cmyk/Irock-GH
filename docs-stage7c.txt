@@ -1,0 +1,17 @@
+Ava Stage 7C – Advanced Soften Engine
+
+Implemented on top of Stage 7B:
+- Pressure sensitivity (0–100%) now receives MotionEvent pressure on touch-down and move events and modulates blur strength/degree.
+- Speed sensitivity (0–100%) uses per-segment pointer speed and modulates blur degree for faster strokes.
+- Soften uses the same speed calculation pattern as Smudge; finger input remains supported, while stylus pressure is available on pressure-capable devices.
+- Existing premultiplied-alpha blur processing remains in place to reduce transparent-edge color halos.
+- Existing selection-mask and Alpha Lock behavior remains in the stroke pipeline.
+- Undo remains stroke-level: the active bitmap is checkpointed before the stroke begins.
+- .ava project metadata now stores the full Soften settings set, including pressure and speed sensitivity. Old .ava files without toolSettings remain loadable because all fields are optional and defaults are retained.
+
+Validation:
+- SoftenTool + SmudgeTool Kotlin compilation against the project's Bitmap test stub: passed.
+- Pressure response behavior test: passed.
+- Speed response behavior test: passed.
+- XML parse and ZIP integrity: checked separately.
+- Full Android Gradle build/device test: not performed.

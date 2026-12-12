@@ -1,0 +1,3 @@
+# Color Window — compact ibis-style sizing
+
+Updated the existing floating ColorWindowPopover to keep its Palette / RGB / HSB tabs at the bottom, with the large hue wheel and saturation/value field above the channel controls. The wheel now scales with the device width and is capped at 270dp so it does not overflow narrow phones. The popup width is reduced from 88% to 84% of screen width and its maximum height from 80% to 74%, preserving more visible canvas around the floating panel. Existing color selection, opacity, saved palette, RGB/HSB controls, and canvas eyedropper callbacks are retained.

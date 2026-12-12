@@ -1,0 +1,19 @@
+AVA Stage 16B — View Menu, Reference Window, and Grid
+
+Added modular Android View components:
+- ViewSettingsState.kt: central view preferences and grid configuration.
+- ViewMenuButton.kt: circular toolbar button with two horizontal switch glyphs and open-state highlight.
+- GridOverlayView.kt: non-destructive document-space grid plus optional high-zoom pixel grid/dot markers.
+- ReferenceWindow.kt: floating canvas/reference panel with Canvas and Reference modes, previous/next image navigation, close, drag, resize, and periodic canvas thumbnail refresh.
+
+MainActivity adds the View Menu immediately after Redo. Its anchored PopupWindow closes on outside tap or second button tap and contains Reference Window, Grid, Interpolation on Zoom In, and None/Grid/Dot controls. Grid Settings offers spacing, line color, and opacity. Reference images use Android's document picker (request 604).
+
+Rendering integration:
+- MemeCanvasView exposes document dimensions and viewport geometry for overlay placement.
+- The interpolation option updates both the legacy bitmap paint and TransformRenderOptions used by raster layer renderers (smooth filtering ON; nearest-neighbor OFF).
+
+Known host limitation:
+- The current MemeCanvasView viewport still uses fit-to-view scaling and does not expose a user zoom/pan controller. Therefore the >=400% Display When Zoomed overlay logic is present but cannot activate until a real zoom controller is added. The view menu state is in-memory and is not persisted between launches yet.
+- Reference thumbnail refresh re-renders the composite periodically while the window is attached; large documents may make this costly.
+
+Validation: ZIP archive integrity checked. Android Gradle compilation/device testing not performed in this environment.

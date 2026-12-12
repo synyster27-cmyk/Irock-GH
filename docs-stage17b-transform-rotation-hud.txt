@@ -1,0 +1,11 @@
+Stage 17B — Live Transform Rotation HUD
+
+- Added isRotatingTransform, transformRotationDegrees, and snapRotationToCardinal to EditorUiState.
+- Added EditorViewModel.updateTransformRotation(), endTransformRotation(), resetTransformRotation(), and setSnapRotationToCardinal().
+- Rotation values normalize to [-180°, 180°] and snap within 2° of 0°, ±90°, and 180° when enabled.
+- Added reusable FloatingHudBadge with dark charcoal surface, rounded corners, white text, and a live one-decimal degree readout.
+- Material placement rotation slider now drives the shared live rotation state, includes cardinal-snap control, and provides Reset 0°.
+- TransformOverlayView now emits rotation gesture lifecycle updates, applies the same cardinal snapping, and exposes bindRotationState(EditorViewModel) for host integration.
+- Pinch zoom/pan UI is unchanged; the degree badge is not used for viewport zoom.
+
+Integration note: when the host creates a TransformOverlayView, call transformOverlay.bindRotationState(editorViewModel). If the snap preference is changed while the overlay is already attached, also call transformOverlay.setSnapRotationEnabled(editorViewModel.state.snapRotationToCardinal), or observe the state and keep this property synchronized.

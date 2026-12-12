@@ -1,0 +1,16 @@
+Stage 12C – Adjustable Eyedropper Sampling Controls
+
+Added to the Advanced Eyedropper settings:
+- Sampling reference selector: Canvas (all visible layers) or Current Layer (active layer only).
+- Toggle: Identify and switch to layer under sampled pixel.
+- Existing long-press activation delay and magnifier controls retained.
+
+Behavior:
+- Canvas sampling reads the rendered composite.
+- When layer identification is enabled with Canvas sampling, the app selects the topmost visible raster/image layer contributing non-transparent pixels at the sampled point.
+- When disabled, sampling changes the brush color but does not change the selected layer.
+- Current Layer sampling does not perform layer identification or switch layers.
+
+Limitations:
+- Layer identification currently targets raster/image layers, not vector objects.
+- Android Gradle compilation and device testing were not performed in this environment.

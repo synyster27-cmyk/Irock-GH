@@ -1,0 +1,16 @@
+Ava Stage 14H – Advanced Brush Stabilization & Stroke Prediction
+
+Added an adaptive low-latency stabilization engine for raster brush strokes.
+- Replaces the previous single exponential-follow calculation with an adaptive filter.
+- Filter response adjusts slightly with stroke speed to reduce excessive lag during fast movement.
+- Adds bounded look-ahead prediction, controlled independently from stabilization.
+- Adds Stroke Prediction slider to the existing Stabilizer settings dialog.
+- Existing Stabilizer slider remains compatible; 0 disables smoothing.
+- Prediction is bounded relative to brush size to reduce overshoot.
+- Pressure, speed dynamics, brush profiles, texture, jitter, and other brush settings remain in the existing stroke pipeline.
+
+Limitations:
+- Prediction is a lightweight velocity look-ahead, not machine-learning prediction.
+- Stabilization/prediction affect raster brush strokes only; other tools are unchanged.
+- Values are currently session controls and are not saved per brush profile.
+- No Android Gradle compilation or device testing was performed.

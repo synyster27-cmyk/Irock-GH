@@ -1,0 +1,23 @@
+AVA — Stage 16A: Undo / Redo Toolbar
+
+Implemented
+- Circular Undo and Redo icon controls at the far left of the top toolbar.
+- Semi-transparent charcoal circular backgrounds and white curved-arrow strokes.
+- Disabled state is dimmed and non-clickable; controls reflect canUndo/canRedo.
+- MemeCanvasView exposes canUndo, canRedo, and onHistoryChanged.
+- MainActivity connects the buttons to MemeCanvasView.undo() and redo().
+- Toolbar state refreshes after checkpoints, undo/redo, document reset/load, and Auto-Fill.
+- A single chronological full-layer snapshot stack is used for normal edits and Auto-Fill.
+  This avoids double-undo caused by independently pushing the same stroke to both the
+  bitmap history and layer-stack history.
+
+Architecture
+- UndoRedoToolbarButton.kt: reusable circular icon View with enabled state.
+- MemeCanvasView.kt: owns document history and publishes history availability.
+- MainActivity.kt: toolbar layout and button wiring only.
+- EditorHistory.kt remains in the project as a bitmap-snapshot helper for future isolated
+  raster-history use; the current full-document editor history is handled by layer snapshots.
+
+Validation
+- ZIP integrity is checked.
+- Android Gradle compilation/device testing has not been performed in this environment.

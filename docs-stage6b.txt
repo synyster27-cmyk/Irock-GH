@@ -1,0 +1,23 @@
+Ava Stage 6B – Smudge Engine Improvements
+
+Based on Ava-Stage-6A-Smudge-Brush-Settings.zip.
+
+Implemented:
+- Pressure-aware smudge deposition. Stylus pressure is passed from MotionEvent to SmudgeStroker and modulates deposition according to Pressure Sensitivity.
+- Speed-sensitive pigment retention. Faster strokes retain more picked-up pigment for longer directional smears; Speed Sensitivity controls the effect.
+- New Pressure Sensitivity and Speed Sensitivity controls in Smudge Settings.
+- Improved transparent-edge handling: fully transparent pixels no longer wash carried pigment out of the smudge brush; partially transparent pixels contribute proportionally. Premultiplied-alpha storage and sampling are retained.
+- Improved procedural texture edge coverage for diagonal/crosshatch lines and dots when texture antialiasing is enabled.
+- Existing texture masks continue to affect both pickup and deposition.
+- Soften continues using the legacy PixelStroker entry points and is unchanged.
+
+Validation:
+- SmudgeTool.kt compiled with kotlinc against a minimal Android Bitmap/API stub.
+- Smudge engine smoke test passed for a color boundary and transparent-edge scenario.
+- ZIP integrity checked after packaging.
+- Full Android Gradle build and device/stylus testing were not performed.
+
+Limitations:
+- Pressure response requires a pressure-capable stylus; finger input commonly reports near-constant pressure.
+- Pressure/speed sensitivity are runtime settings and are not yet persisted across app restarts or in .ava files.
+- Custom/imported brush textures are not included.

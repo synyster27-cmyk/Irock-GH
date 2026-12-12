@@ -1,0 +1,14 @@
+Ava – Stage 8B: Transform Selection
+
+Added a floating-selection transform workflow:
+- Float Sel extracts selected pixels from the active unlocked raster layer and temporarily clears their original position.
+- One-finger drag moves the floating pixels.
+- Two-finger pinch scales, twist rotates, and the midpoint movement translates the selection.
+- Apply composites the transformed pixels and transforms the selection mask.
+- Cancel restores the original active-layer pixels and original selection mask.
+- Transform preview displays a blue rectangular boundary.
+
+Controls are in the Selection actions row: Float Sel, Apply, Cancel.
+Stage 8A Set/Add/Subtract remains in place.
+
+Validation: ZIP integrity checked. Android Gradle compilation and device testing have not been performed.

@@ -1,0 +1,14 @@
+Stage 13A – Advanced Liquify
+
+Implemented:
+- Reworked Liquify Drag, Shrink, Expand and Smoothen with localized inverse mapping and bilinear pixel sampling.
+- Added soft-to-hard brush falloff control.
+- Added independent Liquify Brush Size (5–300 px), Strength (1–100%) and Hardness (0–100%) controls.
+- Brush-size cursor uses the Liquify size and displays a centre crosshair while the pointer is down.
+- Liquify remains limited to the active raster/image layer and uses the existing one-snapshot-per-stroke undo path.
+
+Notes / limitations:
+- This is a custom bitmap liquify implementation, not pixel-identical to ibis Paint X.
+- Brush controls are shown when a Liquify mode is selected from Special Pen.
+- The live cursor is visible during the active touch; there is no hover cursor on ordinary touchscreen input.
+- No Android Gradle build or device test was performed in this environment.

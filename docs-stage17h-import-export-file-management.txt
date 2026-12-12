@@ -1,0 +1,15 @@
+AVA — Stage 17H: Import, Export & File Management
+
+The editor Back/Menu now exposes native project file actions alongside image export:
+- Save Editable Project (.ava): Android Storage Access Framework Create Document picker.
+- Open Editable Project (.ava): Android document picker for Ava project/ZIP files.
+- Import Photo as Layer: Android image document picker; imported image becomes a new editable layer.
+- Export PNG: full composite PNG, retaining the renderer's alpha channel.
+- Export Transparent PNG: PNG export path retaining alpha.
+- Export JPG: composite flattened over white because JPEG does not support transparency.
+
+Project save/open use temporary cache transfer files and ContentResolver streams. The save path validates that a non-empty project archive was produced; the open path validates before replacing the current canvas. Persistable URI permission is attempted for document providers that support it. Exported images are saved under Pictures/AVA on Android 10+.
+
+AvaProjectIO now bounds input archive size, entry count, per-entry size, and total uncompressed size before parsing project data. Only supported project format versions are accepted. No ZIP entries are extracted to filesystem paths.
+
+Validation performed: ZIP integrity and source-level checks only. Full Android/Gradle build, SAF provider interaction, and device import/export tests were not available in this environment.

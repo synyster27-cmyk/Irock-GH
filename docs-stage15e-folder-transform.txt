@@ -1,0 +1,27 @@
+AVA STAGE 15E — FOLDER / GROUP TRANSFORM ENGINE
+
+Added FolderTransformEngine.kt.
+
+Purpose:
+- Begin a non-destructive transform preview for a LayerFolder.
+- Collect visible, unlocked descendant layers, including nested folders.
+- Calculate the combined transformed bounds of supported raster/image descendants.
+- Apply translation, independent X/Y scale, and rotation as one group operation.
+- Preview always derives from the original per-layer matrices, avoiding cumulative drift.
+- Commit keeps the previewed transforms; Cancel restores exact original matrices.
+- No flattening, bitmap duplication, reparenting, or destructive pixel edits.
+
+Host integration contract:
+1. Create the normal layer-history checkpoint before opening the folder transform.
+2. Call begin(folder); null means there are no supported visible/unlocked descendants.
+3. Update a State from the returned initialState and call preview(state) during handle movement.
+4. On Apply call commit(); on Cancel/back call cancel().
+5. Invalidate the canvas after each preview and after Apply/Cancel.
+
+Scope and limitations:
+- This stage supplies the reusable group-transform engine, not a finished folder-transform UI.
+- It transforms ImageLayer and PaintLayer bounds. Other CanvasElement subclasses are skipped until they expose local bounds.
+- Locked or invisible descendant layers are intentionally left unchanged.
+- Folder opacity, blend mode, clipping, visibility and hierarchy are not modified.
+- The caller remains responsible for history checkpointing and UI controls.
+- Android Gradle compilation and device testing were not performed in this environment.

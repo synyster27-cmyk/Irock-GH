@@ -1,0 +1,168 @@
+package com.memelab.editor
+
+import com.memelab.editor.ui.Studio
+
+import android.content.Context
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
+import android.view.Gravity
+import android.view.View
+import android.widget.LinearLayout
+import android.widget.SeekBar
+import android.widget.TextView
+
+/** Compact three-column Selection Area menu inspired by the supplied ibisPaint reference. */
+class SelectionAreaPopover(
+    context: Context,
+    private val state: SelectionState,
+    private val actions: Actions,
+    private val dp: (Int) -> Int
+) : LinearLayout(context) {
+    interface Actions {
+        fun clearSelection(); fun invertSelection(); fun cutSelection(); fun copySelection()
+        fun pasteSelection(); fun removeSelectedArea(); fun adjustSelectionBounds(px: Int)
+        fun changeSelectionMode(mode: String)
+        fun clearLayer()
+        fun selectOpacity()
+        fun colorRange()
+    }
+
+    private val panel = 0xE85B5B5B.toInt()
+    private val disabled = 0xFF9A9A9A.toInt()
+    private val tileViews = mutableListOf<View>()
+    private val clipboardViews = mutableListOf<TextView>()
+
+    init {
+        orientation = VERTICAL
+        setPadding(dp(12), dp(0), dp(12), dp(12))
+        elevation = dp(12).toFloat()
+        background = GradientDrawable().apply {
+            setColor(panel)
+            cornerRadius = dp(18).toFloat()
+            setStroke(dp(1), 0xFF777777.toInt())
+        }
+        build()
+    }
+
+    private fun build() {
+        // Small pointer centered over the selected toolbar button.
+        addView(object : View(context) {
+            private val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = panel }
+            override fun onDraw(canvas: android.graphics.Canvas) {
+                val x = width / 2f
+                val path = android.graphics.Path().apply {
+                    moveTo(x - dp(12), height.toFloat()); lineTo(x, 0f); lineTo(x + dp(12), height.toFloat()); close()
+                }
+                canvas.drawPath(path, paint)
+            }
+        }, LayoutParams(LayoutParams.MATCH_PARENT, dp(12)))
+
+        val grid = LinearLayout(context).apply { orientation = VERTICAL }
+        val first = row(
+            item("╲", "Remove\nSelection Area", true) { actions.removeSelectedArea(); refresh() },
+            item("▧", "Invert\nSelection Area", true) { actions.invertSelection(); refresh() },
+            item("▦", "Clear Layer", false) { actions.clearLayer(); refresh() }
+        )
+        val second = row(
+            item("α", "Select Opacity", false) { actions.selectOpacity(); refresh() },
+            item("▧", "Color Range", false) { actions.colorRange() },
+            item("□", "Expand /\nContract", true) { showExpandContract() }
+        )
+        grid.addView(first); grid.addView(second)
+        addView(grid, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+
+        val clipboard = row(
+            item("✂", "Cut", true, true) { actions.cutSelection(); refresh() },
+            item("▢", "Copy", true, true) { actions.copySelection(); refresh() },
+            item("▣", "Paste", false, true) { actions.pasteSelection(); refresh() }
+        )
+        addView(clipboard, LayoutParams(LayoutParams.MATCH_PARENT, dp(88)))
+        refresh()
+    }
+
+    private fun row(vararg cells: LinearLayout): LinearLayout = LinearLayout(context).apply {
+        orientation = HORIZONTAL
+        gravity = Gravity.CENTER
+        cells.forEach { addView(it, LayoutParams(0, dp(112), 1f)) }
+    }
+
+    private fun item(icon: String, title: String, requiresSelection: Boolean, clipboard: Boolean = false, run: () -> Unit): LinearLayout {
+        val cell = LinearLayout(context).apply {
+            orientation = VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(dp(2), dp(4), dp(2), dp(4))
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { if (isEnabled) run() }
+        }
+        val glyph = TextView(context).apply {
+            text = icon
+            gravity = Gravity.CENTER
+            textSize = if (icon == "α") 27f else 29f
+            setTextColor(Color.WHITE)
+            background = if (clipboard) null else GradientDrawable().apply {
+                setColor(Color.TRANSPARENT); setStroke(dp(1), 0xFFE0E0E0.toInt()); cornerRadius = dp(2).toFloat()
+            }
+            if (!clipboard) { val side = dp(40); layoutParams = LayoutParams(side, side).apply { bottomMargin = dp(8) } }
+        }
+        val label = TextView(context).apply {
+            text = title
+            gravity = Gravity.CENTER
+            textSize = 11.5f
+            setTextColor(Color.WHITE)
+            maxLines = 2
+        }
+        cell.addView(glyph)
+        cell.addView(label, LayoutParams(LayoutParams.MATCH_PARENT, dp(34)))
+        cell.tag = requiresSelection
+        if (clipboard) clipboardViews.add(label) else tileViews.add(cell)
+        return cell
+    }
+
+    fun refresh() {
+        val enabled = state.hasSelection
+        tileViews.forEach { v ->
+            val requires = v.tag as? Boolean ?: false
+            v.isEnabled = !requires || enabled
+            v.alpha = if (requires && !enabled) .38f else 1f
+        }
+        // Cut and Copy require a selection; Paste requires copied pixels.
+        clipboardViews.forEachIndexed { index, label ->
+            val ok = when (index) { 0, 1 -> enabled; else -> state.hasClipboardContent }
+            label.setTextColor(if (ok) Color.WHITE else disabled)
+            label.parent?.let { parent -> (parent as? View)?.let { cell -> cell.isEnabled = ok; cell.alpha = if (ok) 1f else .38f } }
+        }
+    }
+
+    private fun showExpandContract() {
+        val dialog = android.app.Dialog(context)
+        val content = AppUiNativeTheme.apply(LinearLayout(context).apply {
+            orientation = VERTICAL; setPadding(dp(18), dp(14), dp(18), dp(12))
+            background = GradientDrawable().apply { setColor(0xFF424242.toInt()); cornerRadius = dp(14).toFloat() }
+        }) as LinearLayout
+        val title = TextView(context).apply { text = "Expand / Contract"; textSize = 17f; setTextColor(Color.WHITE) }
+        val value = TextView(context).apply { text = "${state.expandContractPx} px"; textSize = 14f; setTextColor(Color.WHITE); gravity = Gravity.CENTER }
+        val seek = SeekBar(context).apply {
+            max = 40; progress = state.expandContractPx + 20
+            Studio.styleSeekBar(this)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(bar: SeekBar?, progress: Int, fromUser: Boolean) { if (fromUser) value.text = "${progress - 20} px" }
+                override fun onStartTrackingTouch(bar: SeekBar?) = Unit
+                override fun onStopTrackingTouch(bar: SeekBar?) {
+                    val target = (bar?.progress ?: 20) - 20; val delta = target - state.expandContractPx
+                    state.expandContractPx = target
+                    if (delta != 0) actions.adjustSelectionBounds(delta)
+                    refresh()
+                }
+            })
+        }
+        content.addView(title); content.addView(value); content.addView(seek)
+        val close = TextView(context).apply { text = "Done"; gravity = Gravity.END; setTextColor(0xFF8FC7FF.toInt()); setPadding(0, dp(12), dp(4), 0); setOnClickListener { dialog.dismiss() } }
+        content.addView(close)
+        AppUiNativeTheme.apply(content)
+        dialog.setContentView(content)
+        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+        dialog.show()
+        dialog.window?.setLayout(dp(280), -2)
+    }
+}

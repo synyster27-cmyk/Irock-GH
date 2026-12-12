@@ -1,0 +1,28 @@
+AVA Stage 15I — Canvas Transform Integration
+
+This stage connects direct manipulation to the real MemeCanvasView layer transform path.
+
+Integrated behavior:
+- The transform frame is drawn by MemeCanvasView in document coordinates, so it stays aligned with the selected raster/image layer while the canvas is zoomed or centered.
+- Eight handles are hit-tested: four corners and four edge midpoints.
+- Dragging inside the transformed frame moves the selected layer.
+- Corner handles scale both axes; edge handles scale only their corresponding axis.
+- The rotation handle rotates around the movable pivot marker.
+- The pivot can be dragged independently.
+- Handle sizes and touch targets compensate for canvas zoom.
+- Keep-aspect-ratio can be toggled from the active transform dialog.
+- The first gesture in a transform session creates one layer-stack undo checkpoint. Additional gestures in that session remain part of the same undo transaction.
+- Apply keeps the new matrix; Cancel restores the session-start matrix and pivot and discards the pending checkpoint.
+- ACTION_CANCEL restores the session-start transform safely.
+
+Host wiring:
+MainActivity already starts the transform session with canvas.beginGestureTransform() and applies/cancels it through confirmGestureTransform()/cancelGestureTransform(). The canvas now owns frame rendering and touch handling directly, avoiding a separate overlay child that could drift from canvas zoom/offset transforms. TransformOverlayView remains available as a standalone component but is not used by this integrated path.
+
+Scope:
+- Supports the existing ImageLayer and PaintLayer types.
+- Does not transform vector objects or folder groups through this gesture frame; those remain separate transform workflows.
+- No bitmap pixels are destructively changed; the layer Matrix is updated.
+
+Validation:
+- Source-level integration and ZIP integrity checked.
+- Android Gradle build/device test not run in this environment (Gradle wrapper and installed Gradle/Android SDK are unavailable).

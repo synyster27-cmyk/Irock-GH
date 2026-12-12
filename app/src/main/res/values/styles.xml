@@ -1,0 +1,89 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="StudioButton" parent="android:style/Widget.Material.Button">
+        <item name="android:background">@drawable/studio_button_ripple</item>
+        <item name="android:backgroundTint">@null</item>
+        <item name="android:textAllCaps">false</item>
+        <item name="android:textColor">#FFFFFF</item>
+        <item name="android:textSize">13sp</item>
+        <item name="android:minHeight">40dp</item>
+        <item name="android:minWidth">0dp</item>
+        <item name="android:paddingLeft">16dp</item>
+        <item name="android:paddingRight">16dp</item>
+        <item name="android:stateListAnimator">@null</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+    </style>
+    <style name="StudioSeekBar" parent="android:style/Widget.Material.SeekBar">
+        <item name="android:progressDrawable">@drawable/studio_seek_track</item>
+        <item name="android:thumb">@drawable/studio_seek_thumb</item>
+        <item name="android:thumbTint">@null</item>
+        <item name="android:splitTrack">false</item>
+        <item name="android:minHeight">32dp</item>
+        <item name="android:maxHeight">32dp</item>
+    </style>
+    <style name="StudioSheetAnimation">
+        <item name="android:windowEnterAnimation">@anim/studio_sheet_in</item>
+        <item name="android:windowExitAnimation">@anim/studio_sheet_out</item>
+    </style>
+    <!-- ibis Paint X style dialogs: wide, rounded, light panel with blue text buttons -->
+    <style name="IbisDialogButton" parent="android:Widget.Material.Button.Borderless">
+        <item name="android:textColor">#3F6FB5</item>
+        <item name="android:textAllCaps">false</item>
+        <item name="android:textSize">15sp</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+    </style>
+    <style name="IbisAlertDialog" parent="android:Theme.Material.Dialog.Alert">
+        <item name="android:windowBackground">@drawable/ibis_dialog_bg</item>
+        <item name="android:windowMinWidthMajor">92%</item>
+        <item name="android:windowMinWidthMinor">92%</item>
+        <item name="android:textColorPrimary">#F0F2F5</item>
+        <item name="android:textColorSecondary">#C5CBD3</item>
+        <item name="android:colorAccent">#83A9D8</item>
+        <item name="android:colorControlActivated">#83A9D8</item>
+        <item name="android:buttonBarButtonStyle">@style/IbisDialogButton</item>
+        <item name="android:buttonBarPositiveButtonStyle">@style/IbisDialogButton</item>
+        <item name="android:buttonBarNegativeButtonStyle">@style/IbisDialogButton</item>
+        <item name="android:buttonBarNeutralButtonStyle">@style/IbisDialogButton</item>
+    </style>
+
+    <style name="MatteIbisDialogButton" parent="android:Widget.Material.Button.Borderless">
+        <item name="android:textColor">#83A9D8</item>
+        <item name="android:textAllCaps">false</item>
+        <item name="android:textSize">15sp</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+    </style>
+    <style name="MatteIbisAlertDialog" parent="android:Theme.Material.Dialog.Alert">
+        <item name="android:windowBackground">@drawable/matte_dialog_bg</item>
+        <item name="android:windowMinWidthMajor">92%</item>
+        <item name="android:windowMinWidthMinor">92%</item>
+        <item name="android:textColorPrimary">#E8EBF0</item>
+        <item name="android:textColorSecondary">#B8C0CB</item>
+        <item name="android:colorAccent">#83A9D8</item>
+        <item name="android:colorControlActivated">#83A9D8</item>
+        <item name="android:buttonBarButtonStyle">@style/MatteIbisDialogButton</item>
+        <item name="android:buttonBarPositiveButtonStyle">@style/MatteIbisDialogButton</item>
+        <item name="android:buttonBarNegativeButtonStyle">@style/MatteIbisDialogButton</item>
+        <item name="android:buttonBarNeutralButtonStyle">@style/MatteIbisDialogButton</item>
+    </style>
+
+    <style name="ObsidianIbisDialogButton" parent="android:Widget.Material.Button.Borderless">
+        <item name="android:textColor">#B5D2F5</item>
+        <item name="android:textAllCaps">false</item>
+        <item name="android:textSize">15sp</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+    </style>
+    <style name="ObsidianIbisAlertDialog" parent="android:Theme.Material.Dialog.Alert">
+        <item name="android:windowBackground">@drawable/obsidian_dialog_bg</item>
+        <item name="android:windowMinWidthMajor">92%</item>
+        <item name="android:windowMinWidthMinor">92%</item>
+        <item name="android:textColorPrimary">#F0F3F7</item>
+        <item name="android:textColorSecondary">#AAB5C3</item>
+        <item name="android:colorAccent">#B5D2F5</item>
+        <item name="android:colorControlActivated">#B5D2F5</item>
+        <item name="android:buttonBarButtonStyle">@style/ObsidianIbisDialogButton</item>
+        <item name="android:buttonBarPositiveButtonStyle">@style/ObsidianIbisDialogButton</item>
+        <item name="android:buttonBarNegativeButtonStyle">@style/ObsidianIbisDialogButton</item>
+        <item name="android:buttonBarNeutralButtonStyle">@style/ObsidianIbisDialogButton</item>
+    </style>
+
+</resources>

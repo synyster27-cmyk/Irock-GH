@@ -1,0 +1,14 @@
+Ava Stage 15B – Perspective Transform
+
+Added four-corner perspective editing for the active unlocked raster or image layer.
+- Enter Perspective Form from Transform layer > More options > Perspective Form.
+- Drag any of the four corner handles to reshape the layer into a perspective quadrilateral.
+- The transform is represented by an Android 3x3 perspective Matrix and remains editable until Apply.
+- Apply keeps the transform; Cancel restores the matrix captured when Perspective Form began.
+- Existing layer pixels remain non-destructive; the layer transform is used during rendering.
+
+Limitations:
+- Perspective Form is available for raster/image layers, not vector objects or whole folders.
+- Four-corner projective transform only; no mesh warp, curvature, or independent edge handles.
+- Extreme/self-intersecting corner arrangements may produce unstable or visually folded results.
+- No Gradle compilation or device testing was performed.

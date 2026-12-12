@@ -1,0 +1,23 @@
+AVA STAGE 15F — ADVANCED TRANSFORM CONTROLS
+
+Added AdvancedTransformControls.kt on top of Stage 15E.
+
+Capabilities in the control-state engine:
+- Numeric position offsets (X/Y).
+- Numeric width and height with optional aspect-ratio lock.
+- Rotation in degrees, normalized to (-180, 180].
+- Independent horizontal and vertical skew (clamped to +/-80 degrees).
+- Horizontal and vertical flip toggles.
+- Adjustable transform pivot.
+- Snapshot/restore for UI cancel and preset support.
+- Reset to original bounds and neutral transform.
+- buildDeltaMatrix() returns a preview delta matrix; host applies it to the target layer/group.
+
+Integration contract:
+1. Construct with the target's canvas-space bounds when transform mode opens.
+2. Bind numeric fields/sliders/toggles to setters; call canvas invalidate after changes.
+3. For a single layer, concatenate buildDeltaMatrix() with its original matrix. For a group, use the Stage 15E snapshot/preview transaction and apply the same delta to each original descendant matrix.
+4. Snapshot before editing; restore snapshot on Cancel. Commit through the existing history checkpoint on Apply.
+5. Keep controls in a separate bottom/side panel; do not put UI logic in MainActivity.
+
+Important scope: This stage provides the advanced control-state and matrix engine, not a fully wired toolbar/panel. The host app must connect controls, layer selection, invalidation, and EditorHistory. Android Gradle compilation/device testing have not been run here.

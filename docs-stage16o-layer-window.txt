@@ -1,0 +1,12 @@
+Stage 16O — Bottom Toolbar Layer Button and Floating Layer Window
+
+- Added the sixth bottom-toolbar button immediately after Fullscreen View.
+- Added a circular layer-stack icon with a live layer-count badge and open-state highlight.
+- Added LayerItem state snapshots and a floating dark Layer window anchored above the button.
+- Added Add Layer Above, Duplicate, Merge Down, Clear, and Delete actions.
+- Added live opacity, blend-mode, and alpha-lock controls.
+- Added topmost-first layer rows with thumbnails, selection highlight, visibility toggles, and move-up/move-down controls.
+- Added exclusive-popover behavior and automatic dismissal when entering fullscreen.
+- Added addPaintLayerAbove() and allowed deleting any active layer when at least one other layer remains.
+
+Validation: ZIP archive integrity checked. Android Gradle build was not run because this source package does not include a Gradle wrapper; no Android device test was performed.

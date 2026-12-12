@@ -1,0 +1,19 @@
+AVA — STAGE 11B: ADVANCED BLUR FILTERS
+
+Added to the Stage 11A project:
+- Lens Blur: centre-focused soft focus with an adjustable focus-area/detail control.
+- Mosaic: square pixel-cell effect with adjustable cell size/detail and effect amount.
+- Frosted Glass: deterministic fine displacement followed by softening, with adjustable grain/detail and effect amount.
+
+UI:
+- Added all three filters to the existing Blur Filters dialog.
+- Added a Detail / Focus slider. Its meaning varies by filter: focus area for Lens Blur, cell size for Mosaic, and grain for Frosted Glass.
+- Preview remains temporary; Apply processes the full-resolution active raster layer and uses the existing raster-filter undo path. Cancel leaves the layer unchanged. Reset restores Gaussian Blur defaults.
+
+Limitations:
+- Lens Blur uses a centred focus area; no draggable focus point or aperture/bokeh controls yet.
+- Mosaic uses square cells; no hexagonal/triangle patterns.
+- Frosted Glass is a procedural approximation, not a physically simulated glass refraction model.
+- Filters apply to the active unlocked raster layer only. Vector layers are not rasterized or modified.
+
+Validation: ZIP integrity checked. Android Gradle compilation and device testing were not performed.

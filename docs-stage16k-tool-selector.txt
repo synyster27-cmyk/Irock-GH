@@ -1,0 +1,13 @@
+AVA Stage 16K — Bottom Toolbar Tool Selector
+
+- Added the second circular bottom-toolbar button immediately to the right of Brush/Eraser.
+- ToolSelectorButton displays a dynamic monoline icon for the current selected tool and highlights while the drawer is open.
+- Added ToolSelectorState with activeTool, selectedToolId, and isToolDrawerOpen. It synchronizes to CanvasTool changes without overwriting one-shot menu selections such as Filter, Text, Canvas, or Settings during passive refreshes.
+- Added ordered TOOLS_LIST metadata for Transform, Magic Wand, Lasso, Filter, Brush, Eraser, Smudge, Blur, Special, Bucket, Text, Frame Divider, Eyedropper, Canvas, and Settings.
+- Added a dark translucent, scrollable 3-column Tool Select drawer. The selected tile uses a white background with dark icon/text; other tiles use white monoline icons and labels.
+- Tile selection closes the drawer and routes to the existing tool/settings actions. Outside tap and Back close the drawer. Top-toolbar popovers are dismissed before it opens.
+- Existing BrushEraserState remains the single source for independent Brush/Eraser settings; Tool Selector actions call the same activation functions as the quick toggle.
+
+Validation notes:
+- ZIP archive integrity and Kotlin parser screening were run for this stage.
+- Full Android Gradle build and physical-device interaction testing were not performed.

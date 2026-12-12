@@ -1,0 +1,13 @@
+AVA Stage 16J — Brush / Eraser Quick Toggle
+
+- Added a 40dp circular dark-translucent Brush / Eraser quick-switch button at the far left of the bottom drawing toolbar.
+- The adjacent Tool Selector remains immediately to its right.
+- Added a crisp white 24x24 monoline brush/eraser icon and active/inactive button styling.
+- Added BrushEraserState with independent BrushToolSettings and EraserToolSettings snapshots.
+- Quick switch behavior: Brush -> Eraser, Eraser -> Brush, any other active tool -> Eraser.
+- Added an independent eraserSize property. The brush engine, cursor size and eraser configuration use the eraser radius while erasing; brushSize remains untouched.
+- Eraser size, opacity, hardness and shape are preserved independently from brush size, opacity, hardness and preset.
+- Tool Selector Brush/Eraser choices and the Brush/Eraser settings entry points use the same state/controller.
+- Canvas tool-state notifications keep the quick-toggle highlight synchronized when another tool is selected.
+
+Validation performed: ZIP archive integrity and source-level Kotlin syntax screening. Full Android Gradle build and physical-device testing were not performed.

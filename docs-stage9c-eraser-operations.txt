@@ -1,0 +1,13 @@
+Ava Stage 9C – Eraser Operations
+
+Implemented:
+- Lasso Eraser scope: Current Layer or All Visible Layers.
+- All Visible Layers mode erases the enclosed lasso region from visible, unlocked PaintLayer and ImageLayer bitmaps.
+- Layer transforms and ImageLayer destination bounds are accounted for when mapping the lasso into bitmap coordinates.
+- The operation uses the existing layer-stack undo snapshot mechanism (saveUndo before lasso completion).
+- Existing Lasso Fill and Current Layer Lasso Eraser behavior remain available.
+
+Not implemented in this stage:
+- Vector Eraser modes (Entire Line / Up to Intersection). Ava's current Vector Shape tool rasterizes shapes into bitmap layers; it does not retain editable vector paths or vector objects. Implementing true vector erasing requires a vector-object data model and renderer, not just an eraser mode toggle.
+
+Validation: source edits and ZIP integrity only. Android Gradle compilation and device testing were not performed.

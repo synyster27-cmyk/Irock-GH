@@ -1,0 +1,25 @@
+Ava – Stage 14B: Start/End Thickness, Opacity and Fade
+
+Added to Brush Settings:
+- Start Thickness: 1–200% of the configured brush size.
+- End Thickness: 1–200% of the configured brush size.
+- Start Opacity: 0–100% of the configured brush opacity.
+- End Opacity: 0–100% of the configured brush opacity.
+- Start Fade Length: 0–100% of stroke path length.
+- End Fade Length: 0–100% of stroke path length.
+
+Behavior:
+- Stroke endpoint values interpolate along the drawn path.
+- Fade length controls the transition distance from/to the endpoint values.
+- Fade length 0% disables the corresponding fade ramp.
+- Settings apply to the next completed brush stroke.
+- Existing selection restriction, alpha lock, eraser compositing and undo flow are preserved.
+- Single-tap strokes use the start endpoint values.
+
+Limitations:
+- Endpoint dynamics are applied to brush strokes after pointer-up, so the live in-progress preview still shows the base brush appearance.
+- Stroke is re-rendered as short round-capped segments; path-effect brushes may look slightly different under endpoint dynamics.
+- These controls are distance-based, not pressure-based; pressure/speed dynamics remain a later stage.
+- Android Gradle compilation and device testing were not performed.
+
+Validation: ZIP integrity checked.

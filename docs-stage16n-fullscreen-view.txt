@@ -1,0 +1,19 @@
+AVA — Stage 16N: Fullscreen View
+
+Implemented the fifth bottom-toolbar button, immediately after the Color swatch.
+
+Components:
+- FullscreenButton: 40dp circular dark translucent button with a crisp white 24dp diagonal expand icon.
+- ExitFullscreenFloatingButton: compact floating corner control with a matching white collapse icon.
+
+Behavior:
+- Entering fullscreen closes open editor popovers and the tool selector drawer.
+- The root editor hides all non-canvas rows (including the top and bottom toolbars and auxiliary controls), removes the canvas frame margins, and gives the canvas the available viewport.
+- A 44dp exit control appears at the bottom-right corner of the canvas frame.
+- Exiting fullscreen restores each root row's previous visibility and the normal canvas margins.
+- Fullscreen state is held by MainActivity as isFullscreen.
+
+Validation:
+- Source changes were screened for Kotlin parser/syntax diagnostics; none were reported.
+- ZIP integrity was checked after packaging.
+- Android Gradle build and physical-device interaction tests were not run because this extracted project does not include a Gradle wrapper and no Android build environment was available.

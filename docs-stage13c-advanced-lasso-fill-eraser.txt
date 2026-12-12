@@ -1,0 +1,18 @@
+AVA – STAGE 13C: ADVANCED LASSO FILL & ERASER
+
+Implemented
+- Special Pen Lasso Fill and Lasso Eraser now have a dedicated settings dialog.
+- Adjustable Edge Feather: 0–40 document pixels.
+- Anti-aliased edge toggle.
+- Lasso Fill opacity: 1–100%.
+- Lasso Eraser scope selector: Current Layer or All Visible Layers.
+- All Visible Layers erasing continues to skip hidden and locked raster/image layers and maps the lasso through layer transforms.
+- Existing undo snapshot is saved before applying the lasso operation.
+- Existing Special Pen tool selection and closed-loop gesture are preserved.
+
+Notes / limitations
+- Lasso Fill currently applies to the active raster layer only.
+- All Visible Layers erasing affects visible, unlocked PaintLayer and ImageLayer objects; vector objects are not raster-erased.
+- Feather is a bitmap mask blur approximation and may soften edges beyond the exact geometric boundary.
+- Fill opacity is applied as a single uniform alpha value.
+- Android Gradle compilation and device testing were not performed in this environment.

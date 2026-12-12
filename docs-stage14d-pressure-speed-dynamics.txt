@@ -1,0 +1,28 @@
+AVA – STAGE 14D: PRESSURE & SPEED DYNAMICS
+
+Added to Brush Settings:
+- Pressure → thickness sensitivity (0–100%).
+- Pressure → opacity sensitivity (0–100%).
+- Speed → thickness sensitivity (0–100%).
+- Speed → opacity sensitivity (0–100%).
+
+Behavior:
+- Pressure is read from Android MotionEvent input for each brush sample. Stylus devices
+  that report pressure can vary stroke width and opacity; finger input uses the pressure
+  reported by Android (with a safe full-pressure fallback when a device reports zero).
+- Stroke speed is estimated from canvas-space movement divided by event time and brush
+  size. Higher speed can make the stroke thinner and/or lighter.
+- Each control is independent. A value of 0 disables that response; 100 applies the
+  strongest response. Speed response is intentionally capped so fast strokes retain
+  at least 25% of the unmodified thickness/opacity contribution.
+- Defaults are 0%, preserving the Stage 14C appearance until the user enables dynamics.
+- Dynamics are applied when the stroke is committed. The temporary in-progress preview
+  still uses the basic path renderer and does not yet preview the final variable dynamics.
+- Existing start/end thickness, opacity, fade, brush shapes, spacing, masks and undo flow
+  remain in place.
+
+Limitations:
+- Actual pressure range/quality depends on Android device and stylus hardware.
+- No pressure-curve editor or per-brush saved profiles in this stage.
+- Speed is estimated from touch-event spacing and timing, not hardware-reported velocity.
+- Gradle compilation and device testing were not performed for this ZIP.

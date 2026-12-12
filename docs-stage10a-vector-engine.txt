@@ -1,0 +1,20 @@
+AVA – STAGE 10A: VECTOR LAYER ENGINE
+
+Implemented:
+- Independent VectorDocument containing editable VectorLayer instances.
+- Vector layers have name, visibility, lock state and opacity.
+- Vector objects retain serializable path commands (move, line, quadratic curve, cubic curve, close).
+- Per-object style retains stroke/fill colors, stroke width, alpha, cap and join.
+- Vector rendering is separate from raster layer bitmaps and is included in canvas display and composite rendering/export.
+- .ava project metadata now saves and restores vector layers and editable path commands; older projects without vectorDocument remain supported.
+- Canvas API: addVectorLayer(), addVectorPath(), rasterizeVectorLayer().
+
+Not included in Stage 10A:
+- User-facing vector drawing toolbar and object selection/edit UI.
+- Vertex/Bezier handle editing and object transforms (Stage 10B).
+- Vector eraser modes (Stage 10C).
+- Full placement in the existing raster layer tree; vector layers are stored in their own document stack in this stage.
+
+Validation:
+- Source changes and ZIP structure checked.
+- Android Gradle compilation/device testing not performed.

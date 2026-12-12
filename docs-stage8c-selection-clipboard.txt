@@ -1,0 +1,13 @@
+Ava – Stage 8C: Selection Utilities
+
+Added:
+- Copy: copies the active layer's pixels inside the current selection and stores the coverage mask.
+- Cut: copies the selected pixels, removes them from the active layer, and clears the selection.
+- Paste: creates a floating copy without erasing the destination artwork.
+- Floating pasted content can be moved with one finger and scaled/rotated/moved with two fingers.
+- Apply commits the floating content and updates the selection mask; Cancel discards the floating paste.
+- Selection boundaries are now drawn as a dashed contour around the actual mask edge, in addition to the tinted overlay.
+
+Clipboard is in-memory for the current app session. It is not persisted across app restarts and does not yet support cross-layer or system clipboard operations.
+
+Stage 8A and 8B code is retained. ZIP integrity can be checked, but no Android Gradle build/device test was performed for this stage.
