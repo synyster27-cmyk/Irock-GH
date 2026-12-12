@@ -120,7 +120,9 @@ class IbisFilterPanel(
         column.addView(HorizontalScrollView(context).apply {
             isHorizontalScrollBarEnabled = false; addView(strip)
             // ibis: scrolling the thumbnails hides the settings panel (tap the filter again to bring it back).
-            setOnScrollChangeListener { _, x, _, oldX, _ -> if (x != oldX && settingsPanelShowing()) hideSettingsPanel()  // not `overlay`: View.getOverlay() would shadow it here }
+            setOnScrollChangeListener { _, x, _, oldX, _ ->
+                if (x != oldX && settingsPanelShowing()) hideSettingsPanel()
+            }
         },
             LinearLayout.LayoutParams(-1, 0, 1f))
         tabRow = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
