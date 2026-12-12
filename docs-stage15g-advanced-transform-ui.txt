@@ -1,0 +1,7 @@
+AVA STAGE 15G — ADVANCED TRANSFORM UI INTEGRATION
+
+Added AdvancedTransformPanel.kt, a separate scrollable control panel for position X/Y, width/height, aspect lock, rotation, horizontal/vertical skew, pivot X/Y, and horizontal/vertical flips. Numeric edits update the selected layer live. Apply commits the transform; Cancel restores the original matrix. Reset values returns controls to neutral.
+
+MemeCanvasView now exposes a transactional advanced-transform preview API. It snapshots layer history before preview, previews from the original matrix on every edit, and restores on cancel. MainActivity opens the panel from the Transform layer dialog's Advanced controls action; the existing gesture transform and older precision controls remain available.
+
+Limitations: this panel targets one unlocked raster/image layer. It does not yet apply to folders/groups, mesh/perspective transforms, vector objects, or transform handles. The reset action reopens the panel with neutral values. Android compilation/device testing were not run in this environment.

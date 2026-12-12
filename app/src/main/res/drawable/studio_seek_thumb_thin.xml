@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Small 14dp white round handle for thin sliders. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:width="18dp" android:height="18dp" android:gravity="center">
+        <shape android:shape="oval">
+            <size android:width="14dp" android:height="14dp" />
+            <solid android:color="#FFFFFF" />
+        </shape>
+    </item>
+</layer-list>

@@ -1,0 +1,28 @@
+AVA – STAGE 11A: BLUR FILTERS
+
+Added four separate raster blur filters:
+- Gaussian Blur: adjustable blur radius/intensity using a two-pass box blur approximation.
+- Zooming Blur: radial sampling toward the canvas center.
+- Moving Blur: horizontal directional blur.
+- Spin Blur: rotational sampling around the canvas center.
+
+UI:
+- The Filter tool now opens a dedicated Blur Filters dialog.
+- Select filter and adjust Amount (1–100%).
+- A temporary downscaled preview updates while settings change.
+- Apply computes the full-resolution result and commits it to the active raster layer.
+- Cancel leaves the document unchanged; Reset restores Gaussian Blur at 45%.
+
+Safety/behavior:
+- Locked layers are rejected.
+- Filter applies only to the active raster paint/image layer; vector layers are not rasterized or modified.
+- Applying uses the existing undo history.
+- Preview is a temporary bitmap and is discarded when the dialog closes.
+
+Not included in Stage 11A:
+- Selection-mask-limited filter application.
+- Non-destructive filter layers / persistent editable filter stack.
+- Blur center/angle controls; Zooming and Spin use canvas center, Moving is horizontal.
+- Lens Blur, Mosaic, Frosted Glass and Unsharp Mask (planned later).
+
+Validation: ZIP integrity checked. Android Gradle build/device testing not performed.

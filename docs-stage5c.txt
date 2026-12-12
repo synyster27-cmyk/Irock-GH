@@ -1,0 +1,23 @@
+AVA — STAGE 5C BUCKET FILL INTEGRATION
+
+Built on Ava-Stage-5B-Advanced-Filling.zip.
+
+Integration changes:
+- Current Layer sampling uses the active raster layer.
+- Specific Layer sampling renders only Reference Layer-marked leaves/folders from the hierarchical tree.
+- Canvas sampling renders the full visible hierarchical layer tree, including folder compositing and clipping.
+- Magic Wand now shares the Bucket Fill tolerance, boundary type, gap recognition, unpainted recognition, and expansion/inset settings.
+- Bucket Fill writes only to the active layer. Existing folder compositing and clip-to-below rendering remain responsible for the final visible result.
+- Selection restriction and Alpha Lock masks are combined before painting.
+- Alpha Lock now preserves the destination pixel's exact alpha while recoloring RGB; Eraser Bucket does not punch holes through an Alpha-Locked layer.
+- Fill-under behavior now composites existing pixels over the new fill rather than painting the fill over them.
+- Surrounding Fill/Eraser shares the same selection and Alpha Lock protection; Alpha Lock preserves alpha there too.
+- Bucket gestures use the existing bitmap + layer-tree checkpoint path, so Undo/Redo restores the active layer bitmap and hierarchical layer snapshots. Project saving stores the changed raster pixels in the existing .ava layer PNG entries.
+- Continuous fill uses a frozen sampling bitmap for the gesture and tracks already-filled region pixels to avoid repeated fills.
+
+Tests:
+- Standalone BucketFill Kotlin tests passed for connected region detection, positive expansion, negative inset, opacity boundary, transparent/unpainted recognition, gap recognition, Alpha Lock alpha preservation, Alpha-Locked eraser protection, and fill-under compositing.
+
+Limitations:
+- Full Android Gradle build and device runtime tests were not run in this environment.
+- Specific Layer requires at least one visible layer or folder to be marked Reference (R); if none is marked, the existing safe fallback is the active layer.

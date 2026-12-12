@@ -1,0 +1,10 @@
+Stage 16Q — Back / Menu button
+
+- Added the seventh bottom-toolbar button at the far right, with a crisp 24dp white monoline left arrow.
+- Added a dark floating Back / Menu modal with Save as PNG, Save as Transparent PNG, Save as JPG, Back to Gallery, and Cancel.
+- Menu open state highlights the button. Opening the menu dismisses other floating tool panels.
+- PNG and transparent-PNG actions use the canvas PNG renderer; JPG uses a JPEG MediaStore export.
+- Back to Gallery asks for confirmation when the editor has recorded unsaved canvas history changes, then exits the editor Activity.
+- Export and gallery callbacks are private MainActivity hooks and can be connected to a future gallery/navigation flow.
+
+Validation: ZIP archive integrity and source-level checks only. No Android Gradle build or device test was performed.

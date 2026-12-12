@@ -1,0 +1,25 @@
+AVA STAGE 15H — TRANSFORM HANDLES & VISUAL FEEDBACK
+
+Added TransformOverlayView.kt, a standalone transparent overlay intended to sit above the editor canvas.
+
+Visible feedback:
+- Rotated transform boundary with dashed guide and blue solid edge.
+- Eight resize handles (four corners and four edge midpoints).
+- Dedicated rotation handle and connector.
+- Movable pivot marker.
+- Center crosshair and live width × height / rotation label.
+
+Gestures:
+- Drag inside the frame to move.
+- Drag corner/edge handles to resize; set keepAspectRatio=true for proportional corner resizing.
+- Drag the upper rotation handle to rotate.
+- Drag the yellow pivot marker to move the pivot.
+
+Host integration:
+1. Add TransformOverlayView as a transparent sibling above the canvas in the same coordinate space.
+2. Call setTransformBounds(selectionBounds, rotation, pivot) when entering transform mode.
+3. In onTransformChanged, apply state.bounds, state.rotationDegrees and state.pivot to the selected layer/group preview and invalidate the canvas.
+4. In onTransformFinished, commit one history transaction for the completed gesture.
+5. Remove/hide the overlay when transform mode exits. Keep the overlay's bounds and the canvas bounds aligned.
+
+This is a reusable overlay component; it is not automatically attached to MainActivity or the canvas host. It reports geometry and leaves document matrix/history ownership to the host. Android compilation and device gesture testing have not been performed in this environment.

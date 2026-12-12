@@ -1,0 +1,23 @@
+AVA Stage 16E — Shape Tool Toolbar
+
+Scope
+- Adds only the Shape Tool toolbar button and its floating popover.
+- Places the button immediately to the right of Stabilizer.
+- Uses a 40dp circular dark translucent button, square/circle overlap glyph, active/open state, and active-settings indicator.
+- Enforces one open top-toolbar popover by dismissing View Menu, Selection Area, Stabilizer, and Shape Tool popovers when another is opened.
+
+Shape Tool popover
+- Dark charcoal 0.86-alpha panel, rounded corners, pointer triangle, title, and a scrollable 4-column selector.
+- Selector order: OFF, Line, Rectangle, Circle, Polygon, Arrow, Ellipse, Rounded Rectangle, Bezier Curve, Polyline, Speech Bubble.
+- Each cell uses a custom 24x24 monoline Canvas glyph; selected cells use white fill and dark foreground.
+- Fill toggle appears for closed shapes. Polygon exposes a 3–12 sides slider; Rounded Rectangle exposes a 0–100% corner-radius slider.
+- Smart Shape switch and expandable settings include hold delay and recognition checkboxes for Line, Circle/Ellipse, Triangle, and Rectangle/Polygon.
+
+State and integration seams
+- ShapeToolState.kt stores activeShape, fillShape, polygonSides, cornerRadius, smartShapeEnabled, smartShapeConfig, and isPopoverOpen.
+- ShapeToolInteractionHooks.kt provides typed pointer-down, pointer-move, pointer-up, and smart-shape detection hooks.
+- Canvas geometry preview, recognition classification, snapping, and final layer commit are deliberately TODO integration points; this stage does not change canvas drawing behavior.
+
+Validation
+- ZIP archive integrity checked after packaging.
+- Kotlin parser check performed on new sources; Android SDK/Gradle compilation and device testing were not available/performed.

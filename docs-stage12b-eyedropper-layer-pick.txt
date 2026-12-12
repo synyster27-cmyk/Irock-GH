@@ -1,0 +1,16 @@
+Stage 12B – Eyedropper Layer Identification and Switching
+
+Added:
+- Canvas sampling now searches visible raster/image layers from top to bottom at the sampled canvas pixel.
+- The topmost layer with non-transparent content at that point becomes the active layer.
+- The layer selection is changed immediately, without opening the layer panel.
+- A brief toast identifies the selected layer by name.
+- Current Layer sampling keeps the current layer selected and reports its name.
+- Locked layers can be identified and selected because sampling does not modify layer content.
+- Existing Stage 12A quick eyedropper, magnifier, delay and composite sampling remain intact.
+
+Limitations:
+- Hit identification currently covers raster PaintLayer and ImageLayer entries in the main layer stack.
+- Vector document layers/objects are not yet mapped to the main layer stack and are not identified.
+- The hit test uses per-layer rendered alpha at the sampled point; advanced clipping/group compositing interactions may not perfectly match the final composite in every edge case.
+- No Android Gradle build or device test was run in this environment.

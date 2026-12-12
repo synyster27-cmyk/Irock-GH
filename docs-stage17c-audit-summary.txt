@@ -1,0 +1,24 @@
+STAGE 17C — AUDIT SUMMARY
+
+Baseline: Stage 17B ZIP.
+Result: substantial canvas engine + Compose shell, but not yet a fully integrated single-source-of-truth editor.
+
+P0 blockers:
+- TransformOverlayView is never instantiated; bindRotationState has no caller.
+- Material controls have no host callbacks in MainActivity.
+- Selection, Stabilizer, Shape, and Ruler controls update Compose state only.
+- Tool Properties sliders/presets have empty handlers.
+
+P1 risks:
+- EditorViewModel is a plain class, not lifecycle ViewModel/SavedStateHandle.
+- Layer IDs are index-derived; thumbnails are placeholders.
+- Layer UI mutates mirror state as well as canvas state.
+- View reset only invalidates; tool routing silently maps unsupported tools to Brush.
+- Eyedropper color result is not explicitly mirrored into Compose activeColor.
+
+P2:
+- .ava project save/open is not exposed in Compose menu; autosave/recovery not established.
+- Engine capabilities exceed current shell controls; no automated tests found.
+
+Recommended next stage: 17D — Single Source of Truth & Canvas Event Bridge.
+See docs-stage17c-architecture-integration-audit.md for detailed evidence and remediation order.

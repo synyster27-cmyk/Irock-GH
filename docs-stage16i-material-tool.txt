@@ -1,0 +1,23 @@
+AVA — Stage 16I: Procedural Material Tool
+
+Top toolbar
+- Added the Material Tool picture button immediately after Ruler at the far-right end of the toolbar controls.
+- The button uses the dark translucent circular style and opens a modal Material Browser.
+- Opening Material Browser closes the other top-toolbar popovers first.
+
+Procedural library
+- Added MaterialGenerator and MaterialPreset; all materials are generated locally with Android Canvas/BitmapShader.
+- Monochrome screentones: fine/medium/coarse 45-degree dot tones, horizontal/vertical/diagonal line tones, cross-hatch, and radial manga speed lines with a transparent center.
+- Color/tile patterns: checkerboard, gingham plaid, polka dots, hexagon grid, and subtle paper noise.
+- BitmapShader repeat is used for efficient crisp tiling; no external image assets are required.
+
+Preview and rasterization
+- Selecting a preset opens live preview controls for Tile Size, Rotation Angle, and Opacity.
+- A non-destructive temporary preview is drawn over the canvas while the modal is open.
+- Confirm creates one new raster PaintLayer and records one structural Undo snapshot.
+- Cancel/back dismisses the preview and leaves the document and history unchanged.
+- Import Image from Device remains available and adds the selected image as a new image layer.
+
+Validation
+- Source-level structure and ZIP integrity checked.
+- Full Gradle/Android build and physical-device testing were not available in this environment.

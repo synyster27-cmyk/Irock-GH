@@ -1,0 +1,15 @@
+Ava – Stage 12E: Eyedropper Feedback, History & Stylus Gestures
+
+Implemented on top of Stage 12D.
+
+- After a color is sampled, Ava displays its HEX (#RRGGBB) and RGB values in a short on-screen toast.
+- Stores the 20 most recently sampled colors in session memory, newest first; duplicates move to the top.
+- Advanced Eyedropper settings includes a Recently sampled colors button. Selecting a history entry restores it as the brush color.
+- Adds an option to enable/disable primary stylus side-button quick sampling.
+- When the primary stylus button is held while touching the canvas with the stylus in Brush mode, Ava temporarily enters Eyedropper mode, shows the magnifier, samples on lift, and returns to Brush.
+- Existing touch long-press quick sampling remains available.
+
+Limitations:
+- Color history is session-only and is not saved into the project or across app restarts.
+- Stylus side-button behavior depends on the Android stylus/device reporting BUTTON_STYLUS_PRIMARY in the touch event. If the device does not expose that button, ordinary long-press sampling remains available.
+- Android Gradle compilation and device testing were not performed in this environment.

@@ -1,0 +1,21 @@
+Ava Stage 6A – Smudge Brush Settings
+
+Based on Ava-Stage-5C-Integration.zip.
+
+Added Smudge-only controls:
+- Brush opacity (1–100%)
+- Texture pattern: Solid, Canvas, Diagonal, Crosshatch, Dots, Grain
+- Texture opacity (0–100%)
+- Texture scale (10–400%)
+- Texture angle (0–359 degrees)
+- Texture movement (brush-relative or canvas-fixed)
+- Texture antialiasing
+- Texture inversion
+
+The controls are wired to SmudgeStroker. Texture coverage modulates both deposition and pickup masks; brush opacity scales the deposition amount. Existing Soften settings and engine are unchanged.
+
+Limitations:
+- This is a foundational procedural texture set, not an imported/custom texture library.
+- Brush pressure is not added in Stage 6A; that belongs to later engine/input work.
+- These new settings are runtime settings and are not yet serialized into .ava project files or persisted across app restarts.
+- Full Android Gradle compilation and device testing were not performed in this environment.

@@ -1,0 +1,24 @@
+AVA – STAGE 14F: BRUSH TEXTURE ENGINE
+
+Implemented
+- Added a procedural brush texture alpha-mask engine.
+- Built-in patterns: Solid, Paper, Canvas, Grain, Noise, Crosshatch, Dots and Fibers.
+- Texture opacity: 0–100% (0 leaves the original stroke unchanged).
+- Texture scale: 10–400%.
+- Texture angle: 0–359 degrees.
+- Optional texture movement anchored to the start of the stroke.
+- Texture antialiasing toggle.
+- Invert texture toggle.
+- Texture is applied to the completed stroke bitmap before selection/alpha-lock clipping and layer compositing, so existing restrictions and undo workflow remain in place.
+- Eraser strokes are not textured.
+
+Implementation notes / limitations
+- Patterns are procedural, seamless 64x64 alpha masks, not imported image textures.
+- Texture is applied at stroke commit; live in-progress preview does not show the final texture.
+- Settings are session controls and are not yet stored independently per brush. Per-brush persistence/custom texture import is reserved for later brush-library work.
+- Texture is applied to raster brush strokes only.
+
+Validation
+- Source ZIP extracted successfully and source changes were made on top of Stage 14E.
+- ZIP integrity checked after packaging.
+- Android Gradle compilation and device testing were not performed (the project ZIP has no Gradle wrapper).

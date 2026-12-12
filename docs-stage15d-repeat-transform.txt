@@ -1,0 +1,22 @@
+AVA STAGE 15D — REPEAT TRANSFORM
+
+Added a per-layer Repeat Transform control under Transform layer > More options > Repeat Transform.
+
+Modes:
+- Off: draw only the original layer.
+- Inner: repeat toward the positive X/Y directions (controlled by Repeat X and Repeat Y).
+- Horizon: horizontal repeat by default; Repeat Y can be enabled manually.
+- Full: repeat in both directions by default.
+
+Controls:
+- Repeat X and Repeat Y independently enable each axis.
+- Phase X and Phase Y shift the repeated pattern from -100% to +100% of one tile.
+- Changes preview live while the panel is open; settings belong to the active layer.
+- Repetition is rendered by the layer draw path, so it appears in the canvas and normal layer-stack renders.
+
+Notes / limitations:
+- Repeats are generated from the layer bitmap bounds and its existing transform; no destructive bitmap duplication is performed.
+- Inner mode places copies on the positive side of each enabled axis; Full places copies on both sides.
+- This stage does not add repeat handles, arbitrary repeat counts, radial repeat, or folder-wide repeat controls.
+- Repeat settings are runtime layer properties; project-file serialization has not yet been added.
+- ZIP integrity checked. Android Gradle compilation and device testing were not performed.

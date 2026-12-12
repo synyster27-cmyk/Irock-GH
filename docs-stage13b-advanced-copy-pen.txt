@@ -1,0 +1,17 @@
+Ava Stage 13B – Advanced Copy Pen
+
+Added three distinct copy workflows:
+- Relative: the sampled source position follows the destination stroke offset.
+- Fixed: every stamp samples the same fixed source position.
+- Move: clears the original source-area footprint and places the captured pixels at the dragged destination.
+
+Copy controls:
+- Copy Area Size (5–300 px)
+- Copy Zoom (25–400%)
+- Angle Jitter (0–180 degrees)
+- Show/hide cyan source-area guide
+- Clear Source action
+
+The source is captured from the active raster bitmap when the user taps the canvas. The captured snapshot prevents repeated stamping from feeding back into the source. Copy operations use the existing undo snapshot path. This implementation operates on the active raster layer; it does not clone vector objects or composite visible layers.
+
+Validation: ZIP integrity checked. Android Gradle compilation and device testing were not performed.

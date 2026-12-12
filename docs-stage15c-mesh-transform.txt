@@ -1,0 +1,13 @@
+Stage 15C — Mesh Transform foundation
+
+Adds MeshTransformEngine, an isolated regular-grid warp model with:
+- Adjustable horizontal/vertical grid divisions (2–20 cells each).
+- Individually movable and resettable mesh control points.
+- Smoothness control (bitmap filtering on/off threshold).
+- drawBitmapMesh rendering into a destination rectangle.
+
+Integration note: this stage adds the reusable engine only. It is not yet connected
+as a user-facing mode in MemeCanvasView/MainActivity, and Apply/Cancel transaction,
+canvas hit-testing/mesh handles, and layer draw-order controls remain to be wired.
+The existing Stage 15A/15B behavior is preserved. Android build/device validation
+has not been performed.

@@ -1,0 +1,14 @@
+Ava – Stage 14E: Jitter & Particle Controls
+
+Added controls in Brush Settings:
+- Position Jitter: 0–100% of brush size. Randomly offsets individual Square, Diamond and Star stamps.
+- Thickness Jitter: 0–100%. Randomly varies each custom stamp width around its computed width.
+- Opacity Jitter: 0–100%. Randomly varies each custom stamp alpha around its computed opacity.
+- Angle Jitter: 0–180 degrees. Randomly rotates each custom stamp around its configured base angle.
+- Particle Density: 10–300%. Changes spacing for custom stamps and the built-in Particles and Triangle Stamp brush styles. Higher values place more marks per stroke.
+
+Defaults preserve the prior appearance: all jitter values are 0 and particle density is 100%.
+
+Jitter is applied when a stroke is committed to the active raster layer. Round continuous strokes are not position/shape-jittered. The current live preview does not show the final randomized stamp distribution. Custom jittered stamps are Square, Diamond and Star. The built-in Particles and Triangle Stamp styles use the density setting, but do not yet receive independent position/thickness/opacity/angle jitter.
+
+Earlier stages 14A–14D are preserved. ZIP integrity is checked; Android compilation and device testing were not performed.

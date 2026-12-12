@@ -1,0 +1,26 @@
+AVA — Stage 16C: Selection Area Toolbar
+
+Scope
+- Adds the Selection Area circular button immediately to the right of View Menu.
+- Adds a dark floating popover with an upward pointer, active-open styling, and a selection-active indicator.
+- Enforces one top-toolbar popover at a time: opening View Menu dismisses Selection Area and vice versa.
+
+Selection Area controls
+- Clear Selection, Invert Selection, Cut, Copy, Paste, and Remove Selected Area.
+- Selection-dependent actions and expand/contract controls are disabled when no selection exists.
+- Paste is enabled only when a selection clipboard buffer exists.
+- Expand/contract uses signed document-pixel adjustments, bounded to -20..+20 in the panel.
+- Replace/Add/Subtract maps to the canvas selection engine's SET/ADD/SUBTRACT modes.
+
+State and engine integration
+- SelectionState stores hasSelection, hasClipboardContent, selectionMode, expandContractPx, and isPopoverOpen.
+- SelectionAreaButton draws a dashed-square icon and a subtle active-selection dot.
+- SelectionAreaPopover is a UI component with injected action hooks.
+- MemeCanvasView exposes hasSelectionClipboardContent() and adjustSelectionBounds(px).
+- Existing canvas methods perform selection mask, clipboard pixel-buffer, and current-layer operations; the new toolbar delegates to those methods.
+- Selection-state callbacks keep the toolbar indicator and open panel synchronized as selections and clipboard contents change.
+
+Notes
+- Paste uses the existing floating-selection transform/commit workflow.
+- Expand/contract uses the existing raster selection-mask morphology operation.
+- No unrelated toolbar or canvas tools were intentionally changed.

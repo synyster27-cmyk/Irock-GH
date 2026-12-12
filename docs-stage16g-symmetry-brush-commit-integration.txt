@@ -1,0 +1,16 @@
+AVA Stage 16G Follow-up — Mirror and Kaleidoscope Brush Commit Integration
+
+Changes
+- Connected getRulerSymmetryTransforms() to the final brush-stroke rendering pipeline.
+- A completed stroke is first rendered once with the existing full-fidelity brush engine (pressure, speed, taper, fade, spacing, stamp jitter, and stamp shape).
+- In Mirror mode, the original stroke and its reflected copy are composited into one transparent stroke bitmap using the configured ruler center, rotation, and Mirror Angle/Phase.
+- In Kaleidoscope mode, the original stroke plus each rotational and reflected sector copy are composited using the configured division count and ruler rotation.
+- The combined bitmap then continues through the existing texture, selection coverage, alpha-lock, and eraser compositing pipeline.
+- The existing live symmetry preview remains active while drawing; this change ensures the same symmetry transforms are present in the committed artwork after pointer-up.
+- Canvas bitmap bounds clip copies that extend beyond the document.
+
+Validation performed
+- ZIP integrity checked after packaging.
+- Standalone RulerState symmetry test: Mirror returns 2 copies and reflects across the configured axis; Kaleidoscope with 6 divisions returns 12 finite transforms/points.
+- Kotlin parser check on MemeCanvasView.kt reported no syntax, redeclaration, or conflicting-overload errors. Android references remain unresolved in this standalone check because Android SDK classes are not on the local compiler classpath.
+- Full Android Gradle build and physical-device testing were not performed.

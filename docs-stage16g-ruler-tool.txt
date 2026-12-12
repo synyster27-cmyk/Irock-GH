@@ -1,0 +1,11 @@
+AVA Stage 16G — Ruler Tool
+
+Toolbar: circular ruler icon after Shape Tool, active when a ruler is selected or the popover is open. One-toolbar-popover behavior is preserved.
+
+Popover: OFF, Straight, Circular, Elliptical, Radial, Mirror, Kaleidoscope, and Array/Perspective Array. Contextual controls include Mirror Angle/Phase and Reset, Kaleidoscope Divisions, Array Columns/Rows, and guide lock/visibility.
+
+Canvas: RulerGuideOverlay draws guides over the canvas and allows dragging its center and rotation handle. `snapPointToRuler` is connected to brush sampling for Straight/Circular/Elliptical/Radial. `getMirroredPoints` provides Mirror/Kaleidoscope reflected samples for subsequent symmetry-stroke integration.
+
+Coordinates: helper functions use document-space points. The overlay is a view-space visualization. Full guide-to-document transform synchronization and committing reflected multi-strokes require a later brush-engine integration.
+
+Validation: ZIP integrity and source-level checks only. No Android Gradle build or physical-device test was performed.

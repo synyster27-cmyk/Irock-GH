@@ -1,0 +1,18 @@
+Ava – Stage 12D: Eyedropper Precision
+
+Added:
+- Exact single-pixel sampling (default).
+- 3x3 and 5x5 neighborhood average sampling. The arithmetic mean is calculated independently for alpha, red, green, and blue; neighborhoods are clipped at canvas edges.
+- Advanced Eyedropper settings now include a sampling precision selector.
+- Magnifier enlarged from 150px to 210px and uses a 15x15 source-pixel window with nearest-neighbor rendering and visible pixel grid.
+- Center pixel remains clearly outlined; when averaging is enabled, the averaging footprint is highlighted.
+
+Preserved:
+- Canvas / Current Layer reference modes.
+- Optional layer identification.
+- Long-press activation and magnifier toggle.
+- Existing Stage 12A–12C behavior.
+
+Validation:
+- ZIP integrity checked.
+- Android Gradle compilation and device testing not performed.

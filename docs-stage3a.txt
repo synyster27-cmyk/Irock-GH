@@ -1,0 +1,23 @@
+Stage 3A - Hierarchical Layer Tree + Renderer
+
+Implemented in this stage:
+- LayerNode tree with raster leaves and recursively nested LayerFolder nodes.
+- Folder properties: visibility, opacity, Pass Through/isolated blend mode, clipping, collapsed-state data.
+- Tree flattening preserves references to existing CanvasElement objects for compatibility with existing tools.
+- Tree renderer supports nested folders, pass-through compositing, isolated folder compositing, folder opacity/blend, clipping a folder to the previous sibling's effective alpha, and clipping a layer to a folder's combined rendered alpha.
+- Merge Folder renderer operation returns a flattened normal PaintLayer with folder visual settings baked in.
+- Tree-aware Merge Down guard prevents merging across folder boundaries and synchronizes a successful sibling-leaf merge into the tree.
+- Existing flat renderer remains the default until a tree is installed. Stage 3A intentionally does not add Layer Panel UI, history snapshots for folder edits, or .ava tree serialization; those are Stage 3B.
+
+Public integration points:
+- MemeCanvasView.installLayerTree(tree)
+- MemeCanvasView.currentLayerTree()
+- MemeCanvasView.createFolderFromRange(firstFlatIndex, lastFlatIndex, name)
+- MemeCanvasView.mergeFolder(folder)
+- LayerTree.createFolder(...), LayerTree.wrap(...), LayerTree.flattenedLayers()
+- LayerTreeRenderer.render(...)
+
+Validation:
+- ZIP archive integrity checked.
+- Android/Kotlin compilation not run because Gradle is not installed in the environment.
+- UI, undo/redo persistence, and .ava serialization are intentionally deferred to Stage 3B.

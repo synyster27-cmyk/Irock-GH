@@ -1,0 +1,17 @@
+AVA STAGE 8A — SELECTION MODES
+
+Implemented on top of Ava Stage 7C.
+
+- Added selection modes: Set, Add, and Subtract.
+- Added a Selection Mode control beside the Lasso control in the selection toolbar.
+- Set replaces the previous mask. For Lasso, the old mask is cleared before the new path is drawn; for Magic Wand, a full-canvas source mask replaces the existing mask.
+- Add composites the new Lasso or Magic Wand mask over the existing mask.
+- Subtract removes the new Lasso or Magic Wand mask from the existing mask, including antialiased edge coverage.
+- Lasso and Magic Wand use the same mask-compositing path semantics.
+- Every operation snapshots the prior selection mask before changing it, so Selection Undo/Redo can reverse Set, Add, and Subtract.
+- Existing selection brush/eraser, invert, clear, expand, shrink, feather, and artwork restriction behaviors remain unchanged.
+
+Notes:
+- The selected mode remains active until changed again; default is Set.
+- The mode currently applies to newly created Lasso and Magic Wand selections. Selection Brush and Selection Eraser remain direct paint/erase operations on the selection layer.
+- Full Android Gradle compilation and device runtime testing were not available in this environment.

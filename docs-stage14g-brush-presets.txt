@@ -1,0 +1,22 @@
+AVA — STAGE 14G: PER-BRUSH SETTINGS & CUSTOM BRUSHES
+
+Implemented:
+- Each built-in BrushStyle has its own persisted settings profile.
+- Profiles include size, opacity, hardness, stamp shape/spacing/aspect/angle,
+  position/thickness/opacity/angle jitter, particle density, texture pattern and
+  texture controls, start/end thickness and opacity, fade lengths, and pressure/speed dynamics.
+- Switching built-in brushes saves the outgoing profile and restores the selected
+  brush's saved profile. Profiles persist across app launches using SharedPreferences.
+- Brush Library now includes Save Custom, Duplicate, and My Brushes actions.
+- Custom brushes save a name, base built-in brush style, and a snapshot of all
+  supported brush settings.
+- Custom brushes can be applied, renamed, and deleted. Color remains global and
+  is intentionally not captured in the brush preset.
+
+Limitations:
+- Custom brushes are parameter presets based on an existing built-in brush, not
+  imported bitmap brush-tip files.
+- Presets are stored locally in app SharedPreferences; they are not included in
+  .ava project files or synced between devices.
+- This stage does not implement brush-tip import/export or custom texture-image import.
+- No Gradle build or Android device test was performed in this environment.

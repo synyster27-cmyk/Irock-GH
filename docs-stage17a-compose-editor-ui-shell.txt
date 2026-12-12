@@ -1,0 +1,16 @@
+Stage 17A — Jetpack Compose Editor UI Shell
+
+- Replaced the visible legacy toolbar shell with a state-driven Jetpack Compose layout.
+- Kept MemeCanvasView, its canvas overlays, drawing engine, undo/redo, and layer bitmap data hosted in an AndroidView in the center.
+- Added EditorUiState, EditorViewModel state holder, LayerItem model, and EditorShellCallbacks.
+- Added the eight-button TopToolbar and seven-button BottomToolbar with 40dp circular monoline controls.
+- Added exclusive popover routing and outside-tap dismissal.
+- Added View, Selection, Stabilizer, Shape, Ruler, Material Browser, Tool Select, Tool Properties, Color, Layer, and Back/Menu panels.
+- Added HSB/RGB color controls, saved palette swatches, eyedropper return-to-previous-tool behavior, layer stack controls, export actions, and unsaved-exit confirmation.
+- Fullscreen state hides both Compose toolbars and leaves the canvas plus floating exit control.
+- Canvas-engine hooks are supplied through EditorShellCallbacks; layer operations, color updates, undo/redo, exports, and eyedropper are connected to existing engine methods.
+
+Validation notes:
+- ZIP archive integrity checked after packaging.
+- Kotlin parser screening found no syntax errors. The environment does not include Gradle/Android SDK/Compose dependencies, so a full Android Gradle build and device test were not possible.
+- Some secondary UI controls (for example, material import/preview and certain view/selection modes) remain callback hooks or UI-state placeholders pending dedicated engine integration.

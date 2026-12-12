@@ -1,0 +1,26 @@
+AVA Stage 16H — Mirror and Kaleidoscope Symmetry Integration
+
+Implemented in MemeCanvasView.kt and RulerGuideOverlay.kt:
+
+- Mirror: live preview and final output include the source stroke plus one reflection
+  across the ruler axis. The axis angle is rulerTransform.rotation + mirrorPhase.
+- Kaleidoscope: live preview and final output include N rotated copies plus N reflected
+  copies, creating 2N mirrored wedge images for the configured 2..24 divisions.
+- Both live preview and final raster commit consume getRulerSymmetryTransforms(), so
+  preview geometry and committed geometry use the same affine transforms.
+- The completed brush bitmap is expanded after brush dynamics and texture generation,
+  then selection and alpha-lock masks are applied before layer compositing.
+- Eraser strokes use the same symmetry expansion and destination-out composite.
+- One brush gesture remains one undoable operation.
+- An untouched ruler pivot is initialized to the document center.
+- Ruler guide center/rotation handles map between screen and document coordinates so
+  they remain aligned at different canvas zoom/pan levels.
+- Mirror guide line and rotation handle now include Angle/Phase, matching the actual
+  reflection axis used by the brush engine.
+
+Validation performed:
+- Pure Kotlin symmetry math smoke test passed for Mirror and Kaleidoscope (including
+  2 and 24 division bounds).
+- Source parser check found no Kotlin syntax errors in MemeCanvasView.kt.
+- ZIP integrity checked after packaging.
+- Full Android Gradle build and physical-device testing were not performed.

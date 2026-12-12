@@ -1,0 +1,19 @@
+Ava – Stage 14C: Brush Shape Editor & Spacing
+
+Added to Brush Settings:
+- Stamp shape: Round, Square, Diamond, Star.
+- Stamp spacing: 5–200% of brush size.
+- Shape aspect ratio: 25–200%.
+- Shape angle: 0–359 degrees.
+
+Behavior:
+- Round retains the existing continuous brush stroke renderer.
+- Square, Diamond, and Star render repeated stamps along the completed stroke path.
+- Stamp positions are interpolated along each stroke segment to maintain even spacing.
+- Start/end thickness and opacity dynamics are applied to stamp size and opacity.
+- Existing brush opacity, hardness, selection masking, alpha lock, eraser behavior, and undo commit path remain in place.
+
+Limitations:
+- The custom stamp shapes are geometric presets, not imported bitmap brush tips.
+- Live in-progress preview continues to use the existing path preview; custom stamps are finalized when the stroke commits.
+- Brush settings are runtime controls; this stage does not add per-brush preset persistence or custom brush import/export.

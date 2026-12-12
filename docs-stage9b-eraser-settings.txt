@@ -1,0 +1,18 @@
+Ava Stage 9B – Eraser Settings
+
+Implemented in this stage:
+- Dedicated Eraser button opens the Eraser Settings panel and activates erasing.
+- Brush size slider (2–200 px), using the existing dynamic brush-size cursor.
+- Eraser opacity slider (1–100%), applied to the eraser paint.
+- Edge hardness slider (0–100%), controlling the eraser edge blur.
+- Round and Square eraser stroke caps.
+- Existing layer alpha/selection restrictions and undo behavior remain in the brush stroke pipeline.
+
+Not implemented in this stage:
+- Custom eraser texture/pattern library.
+- Pressure-sensitive size/opacity dynamics.
+- Start/end stroke fading.
+- Speed-sensitive dynamics.
+These require per-sample stroke rendering rather than the current single Paint path renderer and are left for a later stage rather than exposing nonfunctional controls.
+
+Validation: ZIP integrity checked. Android Gradle compilation and device testing were not performed.

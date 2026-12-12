@@ -1,0 +1,13 @@
+Ava – Stage 11C: Image Sharpening (Unsharp Mask)
+
+Added Unsharp Mask to the existing Image Filters panel.
+- Strength slider: 1%–100% controls sharpening intensity.
+- Radius slider: 1–20 px controls the Gaussian radius used to derive image detail.
+- Live preview uses the existing temporary downscaled preview.
+- Apply processes the active raster layer at full resolution and uses the existing undo path.
+- Cancel leaves the layer unchanged; Reset returns to Gaussian Blur and the default controls.
+- Existing Stage 11A and 11B filters remain available.
+
+The implementation preserves each pixel's original alpha and sharpens RGB channels using an unsharp-mask high-pass calculation. The blur used to calculate the mask is a two-pass box-blur approximation to Gaussian blur.
+
+Limitations: only the active unlocked raster layer is supported; no selection-mask restriction or non-destructive filter stack. The preview is downscaled for responsiveness. Android compilation and device testing were not performed for this package.
