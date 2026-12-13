@@ -2,7 +2,7 @@ workflows:
   ava-regression-gated-debug:
     name: Ava - Regression and Performance Tests then Debug APK
     max_build_duration: 90
-    instance_type: linux_x2
+    instance_type: mac_mini_m2
     environment:
       java: 17
     scripts:
@@ -13,7 +13,7 @@ workflows:
           curl -fsSL "https://services.gradle.org/distributions/gradle-${GRADLE_VERSION}-bin.zip" -o /tmp/gradle.zip
           curl -fsSL "https://services.gradle.org/distributions/gradle-${GRADLE_VERSION}-bin.zip.sha256" -o /tmp/gradle.zip.sha256
           EXPECTED_SHA256=$(awk '{print $1}' /tmp/gradle.zip.sha256)
-          echo "$EXPECTED_SHA256  /tmp/gradle.zip" | sha256sum -c -
+          echo "$EXPECTED_SHA256  /tmp/gradle.zip" | shasum -a 256 -c -
           unzip -q /tmp/gradle.zip -d /tmp
           export PATH="/tmp/gradle-${GRADLE_VERSION}/bin:$PATH"
           bash scripts/ci-build-debug.sh
