@@ -22,6 +22,7 @@ import org.robolectric.annotation.Config
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28])
+@org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
 class Stage7LargeCanvasPerformanceTest {
     private data class Fixture(val tree: LayerTree, val sourceBitmaps: List<Bitmap>)
 

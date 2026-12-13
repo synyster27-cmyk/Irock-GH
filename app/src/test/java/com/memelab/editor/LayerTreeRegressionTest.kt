@@ -4,6 +4,8 @@ import android.graphics.Bitmap
 import org.junit.Assert.*
 import org.junit.Test
 
+@org.junit.runner.RunWith(org.robolectric.RobolectricTestRunner::class)
+@org.robolectric.annotation.Config(sdk = [28])
 class LayerTreeRegressionTest {
     private fun layer(name: String) = PaintLayer(
         name = name,

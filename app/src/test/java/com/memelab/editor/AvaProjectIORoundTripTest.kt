@@ -14,6 +14,7 @@ import java.nio.file.Files
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28])
+@org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
 class AvaProjectIORoundTripTest {
     @Test fun savesAndRestoresNestedTreeMasksVectorDataAndMutableLayerBitmaps() {
         val directory = Files.createTempDirectory("ava-roundtrip-").toFile()

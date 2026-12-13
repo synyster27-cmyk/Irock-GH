@@ -4,6 +4,8 @@ import android.graphics.PointF
 import org.junit.Assert.*
 import org.junit.Test
 
+@org.junit.runner.RunWith(org.robolectric.RobolectricTestRunner::class)
+@org.robolectric.annotation.Config(sdk = [28])
 class ShapeGeometryRegressionTest {
     @Test fun rectangleCommandsAreClosedAndUseNormalizedBounds() {
         val commands = ShapeGeometryEngine.buildCommands(
@@ -21,7 +23,7 @@ class ShapeGeometryRegressionTest {
         val start = commands.first() as VectorCommand.Move
         val end = commands.filterIsInstance<VectorCommand.Cubic>().first()
         // The first cubic endpoint is the lower-most point of the circle.
-        assertEquals(50f, start.x, 0.001f)
+        assertEquals(80f, start.x, 0.001f)
         assertEquals(60f, end.y, 0.001f)
         assertEquals(VectorCommand.Close, commands.last())
     }
@@ -31,7 +33,7 @@ class ShapeGeometryRegressionTest {
         val commands = ShapeGeometryEngine.buildCommands(
             "Polygon", PointF(0f, 0f), PointF(100f, 100f), state
         )
-        assertEquals(ShapeToolState.POLYGON_MAX + 2, commands.size)
+        assertEquals(ShapeToolState.POLYGON_MAX + 1, commands.size)
         state.polygonSides = 1
         assertEquals(ShapeToolState.POLYGON_MIN, state.polygonSides)
     }

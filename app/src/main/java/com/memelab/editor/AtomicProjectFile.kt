@@ -23,6 +23,7 @@ internal object AtomicProjectFile {
         if (sourceParent != destinationParent || !source.isFile || source.length() <= 0L) return false
         return try {
             Os.rename(source.absolutePath, destination.absolutePath)
+            check(!source.exists()) { "Rename left the source in place" }
             syncDirectory(destinationParent)
             true
         } catch (error: Exception) {
