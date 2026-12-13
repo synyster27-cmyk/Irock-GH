@@ -5,9 +5,7 @@ workflows:
     environment:
       java: 17
     scripts:
-      - name: Make gradlew executable
-        script: chmod +x gradlew
       - name: Build Android Debug APK
-        script: ./gradlew assembleDebug
+        script: gradle assembleDebug
     artifacts:
       - app/build/outputs/apk/debug/*.apk
