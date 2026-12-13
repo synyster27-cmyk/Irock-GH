@@ -4,17 +4,55 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+// Release signing is supplied through CI/local environment variables. No key or
+// password is stored in this repository.
+val releaseStoreFile = providers.environmentVariable("AVA_RELEASE_STORE_FILE").orNull
+val releaseStorePassword = providers.environmentVariable("AVA_RELEASE_STORE_PASSWORD").orNull
+val releaseKeyAlias = providers.environmentVariable("AVA_RELEASE_KEY_ALIAS").orNull
+val releaseKeyPassword = providers.environmentVariable("AVA_RELEASE_KEY_PASSWORD").orNull
+val hasReleaseSigning = listOf(
+    releaseStoreFile, releaseStorePassword, releaseKeyAlias, releaseKeyPassword
+).all { !it.isNullOrBlank() }
+
 android {
     namespace = "com.memelab.editor"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.ava.editor"
         minSdk = 23
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0"
+        // Stage 8: incremented from the previous project's 1 / 1.0 baseline.
+        versionCode = 2
+        versionName = "1.1.0"
         vectorDrawables.useSupportLibrary = true
+    }
+
+    signingConfigs {
+        create("release") {
+            if (hasReleaseSigning) {
+                storeFile = file(releaseStoreFile!!)
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
+    }
+
+    buildTypes {
+        getByName("release") {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
+            // Without all four secrets, Gradle produces an unsigned release APK.
+            // This avoids silently signing with a debug key or embedding credentials.
+            if (hasReleaseSigning) {
+                signingConfig = signingConfigs.getByName("release")
+            }
+        }
     }
 
     buildFeatures {
@@ -29,25 +67,50 @@ android {
     kotlinOptions {
         jvmTarget = "17"
     }
+
+    testOptions {
+        unitTests.isIncludeAndroidResources = true
+    }
 }
 
 dependencies {
-    implementation("androidx.activity:activity-ktx:1.10.0")
-    implementation("androidx.activity:activity-compose:1.10.0")
-    implementation("androidx.lifecycle:lifecycle-viewmodel-ktx:2.8.7")
+    implementation("androidx.activity:activity-ktx:1.13.0")
+    implementation("androidx.activity:activity-compose:1.13.0")
+    implementation("androidx.lifecycle:lifecycle-viewmodel-ktx:2.11.1")
     implementation("com.microsoft.onnxruntime:onnxruntime-android:1.20.0")
     // Bundled (offline) ML Kit Text Recognition - Latin script; model ships inside the APK.
     implementation("com.google.mlkit:text-recognition:16.0.1")
-    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
 
-    implementation(platform("androidx.compose:compose-bom:2024.12.01"))
+    implementation(platform("androidx.compose:compose-bom:2026.04.01"))
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-tooling-preview")
-    implementation("androidx.compose.ui:ui-text-google-fonts:1.7.6")
-    implementation("androidx.core:core-ktx:1.15.0")
+    implementation("androidx.compose.ui:ui-text-google-fonts")
+    implementation("androidx.core:core-ktx:1.19.1")
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
+
+    // Local JVM regression tests. Robolectric supplies Android framework behavior without
+    // requiring a connected device or emulator for these deterministic tests.
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.robolectric:robolectric:4.14.1")
+}
+
+// Hard gate: any direct debug APK assembly also executes the JVM regression suite first.
+// A failing test prevents the APK task from running, even in manually configured CI workflows.
+tasks.configureEach {
+    if (name == "assembleDebug" || name == "assembleRelease") {
+        dependsOn("testDebugUnitTest")
+    }
+}
+
+// Surface Stage 7 profiling measurements in Codemagic logs as well as the JUnit report.
+tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
+    testLogging {
+        events("passed", "skipped", "failed")
+        showStandardStreams = true
+    }
 }

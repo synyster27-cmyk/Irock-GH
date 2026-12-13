@@ -25,8 +25,12 @@ class RulerGuideOverlay(
     private val density = resources.displayMetrics.density
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
 
-    private enum class Drag { NONE, CENTER, ROTATE, ROTATE_FLIP, RADIUS_X, RADIUS_Y, SIZE }
+    private enum class Drag { NONE, CENTER, ROTATE, ROTATE_FLIP, RADIUS_X, RADIUS_Y, SIZE, EDGE }
+    private class Handle(val kind: Drag, val pos: Pair<Float, Float>, val ex: Int = 0, val ey: Int = 0)
     private var dragging = Drag.NONE
+    private var dragSym = false
+    private var edgeX = 0
+    private var edgeY = 0
     private var grabDx = 0f
     private var grabDy = 0f
 
@@ -38,13 +42,6 @@ class RulerGuideOverlay(
     private fun screenX(docX: Float) = offsetX() + docX * scale()
     private fun screenY(docY: Float) = offsetY() + docY * scale()
 
-    private fun isSymmetry(type: String) = type in setOf("Mirror", "Quad", "Kaleidoscope", "Array", "Perspective")
-    private fun phase(type: String) = when (type) {
-        "Mirror", "Quad" -> state.mirrorPhase
-        "Kaleidoscope" -> state.kaleidoscopePhase
-        else -> 0f
-    }
-    private fun mainColor(type: String) = if (isSymmetry(type)) state.symmetryRulerColor else state.rulerColor
     private fun darker(c: Int, f: Float = 0.62f) = Color.rgb((Color.red(c) * f).toInt(), (Color.green(c) * f).toInt(), (Color.blue(c) * f).toInt())
 
     // ---------------------------------------------------------------- drawing
@@ -52,97 +49,121 @@ class RulerGuideOverlay(
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         state.ensureLayout(docWidth(), docHeight())
-        val active = state.activeRuler
-        if (active == "Perspective") drawPerspectiveButtons(canvas)
-        if (active == "OFF" || !state.isGuideVisible) return
+        val ruler = state.activeRuler
+        val sym = state.activeSymmetry
+        if (sym == "Perspective") drawPerspectiveButtons(canvas)
+        if (!state.isGuideVisible) return
 
-        // Faint grey copies of rulers from other types, so everything you placed stays visible.
-        for (type in RulerState.LINE_TYPES) {
-            if (type == active) continue
-            state.rulersOf(type).forEach { drawLineRuler(canvas, type, it, 0x99A0A0A0.toInt(), false, false) }
+        if (ruler != "OFF") {
+            // Faint grey copies of rulers from other types, so everything you placed stays visible.
+            for (type in RulerState.LINE_TYPES) {
+                if (type == ruler) continue
+                state.rulersOf(type).forEach { drawLineRuler(canvas, type, it, 0x99A0A0A0.toInt(), false, false) }
+            }
+            val list = state.rulersOf(ruler)
+            val sel = state.selectedIndex(ruler)
+            list.forEachIndexed { i, t -> if (i != sel) drawLineRuler(canvas, ruler, t, state.rulerColor, false, true) }
+            list.getOrNull(sel)?.let { drawLineRuler(canvas, ruler, it, state.rulerColor, true, true) }
         }
-        if (active in RulerState.LINE_TYPES) {
-            val list = state.rulersOf(active)
-            val sel = state.selectedIndex(active)
-            list.forEachIndexed { i, t -> if (i != sel) drawLineRuler(canvas, active, t, state.rulerColor, false, true) }
-            list.getOrNull(sel)?.let { drawLineRuler(canvas, active, it, state.rulerColor, true, true) }
-        } else if (active == "Perspective") {
-            drawPerspective(canvas)
-        } else {
-            drawSymmetryGuide(canvas, active)
+        when (sym) {
+            "Perspective" -> drawPerspective(canvas)
+            "Array" -> drawArray(canvas)
+            "Mirror", "Kaleidoscope", "Rotation" -> drawRaySymmetry(canvas, sym)
         }
     }
 
-    // ---- Perspective Array ----
+    // ---- Symmetry rulers ----
 
-    private fun lockButtonCenter() = Pair(34f * density, height - 56f * density)
-    private fun visibleButtonCenter() = Pair(84f * density, height - 56f * density)
+    private fun symHandleColor() = darker(state.symmetryRulerColor, 0.8f)
 
-    private fun drawPerspective(canvas: Canvas) {
-        val t = state.rulerTransform
-        val box = PerspectiveBox(t, state)
-        val color = state.symmetryRulerColor
-        val path = android.graphics.Path()
-        fun quad(q: FloatArray) {
-            path.moveTo(screenX(q[0]), screenY(q[1]))
-            for (k in 1..3) path.lineTo(screenX(q[k * 2]), screenY(q[k * 2 + 1]))
-            path.close()
-        }
-        val faces = box.visibleFaces()
-        stroke(color, 1f, 150)
-        path.rewind()
-        faces.forEach { f -> for (j in 0 until f.nv) for (i in 0 until f.nu) quad(box.cellQuad(f, i, j)) }
-        canvas.drawPath(path, paint)
-        stroke(color, 2f, 235)
-        path.rewind()
-        faces.forEach { f -> quad(box.faceOutline(f)) }
-        canvas.drawPath(path, paint)
-
-        val handleColor = darker(color, 0.8f)
-        val c = perspectiveHandles(box, t)
-        stroke(handleColor, 1.6f, 235)
-        canvas.drawCircle(c[0].first, c[0].second, 11f * density, paint)
-        canvas.drawLine(c[0].first - 6f * density, c[0].second, c[0].first + 6f * density, c[0].second, paint)
-        canvas.drawLine(c[0].first, c[0].second - 6f * density, c[0].first, c[0].second + 6f * density, paint)
-        canvas.drawLine(c[0].first, c[0].second, c[2].first, c[2].second, paint)
-        canvas.drawCircle(c[1].first, c[1].second, 8f * density, paint)
-        canvas.drawCircle(c[2].first, c[2].second, 8f * density, paint)
+    private fun drawCenterHandle(canvas: Canvas, p: Pair<Float, Float>) {
+        canvas.drawCircle(p.first, p.second, 11f * density, paint)
+        canvas.drawLine(p.first - 6f * density, p.second, p.first + 6f * density, p.second, paint)
+        canvas.drawLine(p.first, p.second - 6f * density, p.first, p.second + 6f * density, paint)
     }
 
-    /** Screen positions: [0] centre, [1] size handle, [2] rotate handle. */
-    private fun perspectiveHandles(box: PerspectiveBox, t: RulerTransform): List<Pair<Float, Float>> {
+    /** Mirror (one axis), Kaleidoscope and Rotation (division rays through the centre). */
+    private fun drawRaySymmetry(canvas: Canvas, type: String) {
+        val t = state.symmetryTransform
         val cx = screenX(t.centerX); val cy = screenY(t.centerY)
-        val sz = box.sizeHandle()
-        val a = Math.toRadians(t.rotation.toDouble() + 90.0)
-        return listOf(
-            Pair(cx, cy),
-            Pair(screenX(sz.x), screenY(sz.y)),
-            Pair(cx + cos(a).toFloat() * 110f * density, cy + sin(a).toFloat() * 110f * density)
-        )
+        val base = Math.toRadians(state.guideAngle(type).toDouble())
+        val reach = hypot(width.toFloat(), height.toFloat()) * 2f
+        stroke(state.symmetryRulerColor, 1.6f, 235)
+        if (type == "Mirror") {
+            val dx = cos(base).toFloat(); val dy = sin(base).toFloat()
+            canvas.drawLine(cx - dx * reach, cy - dy * reach, cx + dx * reach, cy + dy * reach, paint)
+        } else {
+            val n = state.divisionsOf(type)
+            for (k in 0 until n) {
+                val a = base + 2.0 * PI * k / n
+                canvas.drawLine(cx, cy, cx + cos(a).toFloat() * reach, cy + sin(a).toFloat() * reach, paint)
+            }
+        }
+        stroke(symHandleColor(), 1.6f, 235)
+        symmetryHandles(type, t).forEach { h ->
+            if (h.kind == Drag.CENTER) drawCenterHandle(canvas, h.pos) else canvas.drawCircle(h.pos.first, h.pos.second, 8f * density, paint)
+        }
+        val rot = symmetryHandles(type, t).first { it.kind == Drag.ROTATE }.pos
+        canvas.drawLine(cx, cy, rot.first, rot.second, paint)
     }
 
-    private fun drawPerspectiveButtons(canvas: Canvas) {
-        val r = 18f * density
-        val (lx, ly) = lockButtonCenter()
-        val (vx, vy) = visibleButtonCenter()
-        paint.style = Paint.Style.FILL
-        paint.color = 0xB0808080.toInt()
-        canvas.drawCircle(lx, ly, r, paint); canvas.drawCircle(vx, vy, r, paint)
-        stroke(Color.WHITE, 1.8f)
-        // padlock
-        val body = android.graphics.RectF(lx - 7f * density, ly - 1f * density, lx + 7f * density, ly + 9f * density)
-        canvas.drawRoundRect(body, 2f * density, 2f * density, paint)
-        val sh = android.graphics.RectF(lx - 5f * density, ly - 10f * density, lx + 5f * density, ly + 2f * density)
-        if (state.isGuideLocked) canvas.drawArc(sh, 180f, 180f, false, paint)
-        else { canvas.drawArc(sh, 180f, 180f, false, paint); canvas.drawLine(lx + 5f * density, ly - 4f * density, lx + 5f * density, ly - 1f * density, paint) }
-        // guide visibility: box in a box
-        paint.alpha = if (state.isGuideVisible) 255 else 110
-        canvas.drawRect(vx - 10f * density, vy - 10f * density, vx + 10f * density, vy + 10f * density, paint)
-        canvas.drawRect(vx - 4f * density, vy - 4f * density, vx + 4f * density, vy + 4f * density, paint)
-        canvas.drawLine(vx - 10f * density, vy - 10f * density, vx - 4f * density, vy - 4f * density, paint)
-        canvas.drawLine(vx + 10f * density, vy - 10f * density, vx + 4f * density, vy - 4f * density, paint)
-        canvas.drawLine(vx - 10f * density, vy + 10f * density, vx - 4f * density, vy + 4f * density, paint)
-        canvas.drawLine(vx + 10f * density, vy + 10f * density, vx + 4f * density, vy + 4f * density, paint)
+    /** Array ruler: a grid of Division X by Y cells with eight resize handles; the source cell is outlined. */
+    private fun drawArray(canvas: Canvas) {
+        val t = state.symmetryTransform
+        val a = Math.toRadians(t.rotation.toDouble()); val c = cos(a).toFloat(); val s = sin(a).toFloat()
+        fun pt(lx: Float, ly: Float) = Pair(screenX(t.centerX + lx * c - ly * s), screenY(t.centerY + lx * s + ly * c))
+        val nu = state.arrayDivisions; val nv = state.arrayRows
+        val rx = t.radiusX; val ry = t.radiusY
+        stroke(state.symmetryRulerColor, 1.2f, 200)
+        for (i in 0..nu) {
+            val lx = -rx + 2f * rx * i / nu
+            val p0 = pt(lx, -ry); val p1 = pt(lx, ry)
+            canvas.drawLine(p0.first, p0.second, p1.first, p1.second, paint)
+        }
+        for (j in 0..nv) {
+            val ly = -ry + 2f * ry * j / nv
+            val p0 = pt(-rx, ly); val p1 = pt(rx, ly)
+            canvas.drawLine(p0.first, p0.second, p1.first, p1.second, paint)
+        }
+        // Initial-position (source) cell, outlined thicker.
+        val i0 = state.arrayOriginX.coerceIn(0, nu - 1); val j0 = state.arrayOriginY.coerceIn(0, nv - 1)
+        val x0 = -rx + 2f * rx * i0 / nu; val x1 = -rx + 2f * rx * (i0 + 1) / nu
+        val y0 = -ry + 2f * ry * j0 / nv; val y1 = -ry + 2f * ry * (j0 + 1) / nv
+        stroke(darker(state.symmetryRulerColor, 0.7f), 2.4f, 255)
+        val path = android.graphics.Path()
+        val q = listOf(pt(x0, y0), pt(x1, y0), pt(x1, y1), pt(x0, y1))
+        path.moveTo(q[0].first, q[0].second); for (k in 1..3) path.lineTo(q[k].first, q[k].second); path.close()
+        canvas.drawPath(path, paint)
+        stroke(symHandleColor(), 1.6f, 235)
+        symmetryHandles("Array", t).forEach { h ->
+            if (h.kind == Drag.CENTER) drawCenterHandle(canvas, h.pos) else canvas.drawCircle(h.pos.first, h.pos.second, 8f * density, paint)
+        }
+    }
+
+    private fun symmetryHandles(type: String, t: RulerTransform): List<Handle> {
+        val cx = screenX(t.centerX); val cy = screenY(t.centerY)
+        val out = ArrayList<Handle>()
+        out += Handle(Drag.CENTER, Pair(cx, cy))
+        when (type) {
+            "Mirror", "Kaleidoscope", "Rotation" -> {
+                val a = Math.toRadians(state.guideAngle(type).toDouble())
+                out += Handle(Drag.ROTATE, Pair(cx + cos(a).toFloat() * 110f * density, cy + sin(a).toFloat() * 110f * density))
+            }
+            "Array" -> {
+                val a = Math.toRadians(t.rotation.toDouble()); val c = cos(a).toFloat(); val s = sin(a).toFloat()
+                for (ey in -1..1) for (ex in -1..1) {
+                    if (ex == 0 && ey == 0) continue
+                    val lx = ex * t.radiusX; val ly = ey * t.radiusY
+                    out += Handle(Drag.EDGE, Pair(screenX(t.centerX + lx * c - ly * s), screenY(t.centerY + lx * s + ly * c)), ex, ey)
+                }
+            }
+            "Perspective" -> {
+                val box = PerspectiveBox(t, state)
+                val h = perspectiveHandles(box, t)
+                out += Handle(Drag.SIZE, h[1]); out += Handle(Drag.ROTATE, h[2])
+            }
+        }
+        return out
     }
 
     private fun stroke(color: Int, widthDp: Float, alpha: Int = 255) {
@@ -186,8 +207,8 @@ class RulerGuideOverlay(
             }
             "Radial" -> {
                 stroke(color, if (isSelected) 1.2f else 1f, if (faint) 110 else if (isSelected) 220 else 150)
-                for (i in 0 until state.radialDivision) {
-                    val ang = a + Math.toRadians(state.radialPhase.toDouble()) + 2.0 * PI * i / state.radialDivision
+                for (i in 0 until RulerState.RADIAL_LINES) {
+                    val ang = a + 2.0 * PI * i / RulerState.RADIAL_LINES
                     canvas.drawLine(cx, cy, cx + cos(ang).toFloat() * reach, cy + sin(ang).toFloat() * reach, paint)
                 }
             }
@@ -248,121 +269,55 @@ class RulerGuideOverlay(
         return out
     }
 
-    private fun drawSymmetryGuide(canvas: Canvas, type: String) {
-        val t = state.rulerTransform
-        val cx = t.centerX; val cy = t.centerY
-        val s = scale()
-        val guideRotation = t.rotation + phase(type)
-        val save = canvas.save()
-        canvas.translate(offsetX(), offsetY())
-        canvas.scale(s, s)
-        canvas.rotate(guideRotation, cx, cy)
-        paint.color = state.symmetryRulerColor
-        paint.alpha = 190
-        paint.strokeWidth = (1.3f * density / s).coerceAtLeast(0.2f)
-        paint.style = Paint.Style.STROKE
-        val reach = max(docWidth(), docHeight()).toFloat() * 1.5f
-        when (type) {
-            "Mirror" -> canvas.drawLine(cx - reach, cy, cx + reach, cy, paint)
-            "Quad" -> {
-                canvas.drawLine(cx - reach, cy, cx + reach, cy, paint)
-                canvas.drawLine(cx, cy - reach, cx, cy + reach, paint)
-            }
-            "Kaleidoscope" -> for (i in 0 until state.kaleidoscopeDivisions) {
-                val a = Math.toRadians(state.kaleidoscopePhase.toDouble()) + i * 2.0 * PI / state.kaleidoscopeDivisions
-                canvas.drawLine(cx, cy, cx + cos(a).toFloat() * reach, cy + sin(a).toFloat() * reach, paint)
-            }
-            "Array", "Perspective" -> {
-                for (i in 0..state.arrayDivisions) {
-                    val x = docWidth() * i.toFloat() / state.arrayDivisions
-                    canvas.drawLine(x, 0f, x, docHeight().toFloat(), paint)
-                }
-                for (i in 0..state.arrayRows) {
-                    val y = docHeight() * i.toFloat() / state.arrayRows
-                    canvas.drawLine(0f, y, docWidth().toFloat(), y, paint)
-                }
-            }
-        }
-        canvas.restoreToCount(save)
-
-        val handleColor = darker(state.symmetryRulerColor, 0.8f)
-        val cxs = screenX(cx); val cys = screenY(cy)
-        val a = Math.toRadians(guideRotation.toDouble())
-        val hx = cxs + cos(a).toFloat() * 110f * density
-        val hy = cys + sin(a).toFloat() * 110f * density
-        stroke(handleColor, 1.6f, 235)
-        canvas.drawCircle(cxs, cys, 11f * density, paint)
-        canvas.drawLine(cxs - 6f * density, cys, cxs + 6f * density, cys, paint)
-        canvas.drawLine(cxs, cys - 6f * density, cxs, cys + 6f * density, paint)
-        canvas.drawLine(cxs, cys, hx, hy, paint)
-        canvas.drawCircle(hx, hy, 8f * density, paint)
-    }
-
     // ---------------------------------------------------------------- touch
 
     private fun hit(x: Float, y: Float, p: Pair<Float, Float>, radiusDp: Float = 22f) =
         hypot(x - p.first, y - p.second) < radiusDp * density
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
-        val type = state.activeRuler
-        if (type == "Perspective" && event.actionMasked == MotionEvent.ACTION_DOWN) {
+        val ruler = state.activeRuler
+        val sym = state.activeSymmetry
+        if (sym == "Perspective" && event.actionMasked == MotionEvent.ACTION_DOWN) {
             if (hit(event.x, event.y, lockButtonCenter(), 22f)) { state.isGuideLocked = !state.isGuideLocked; invalidate(); return true }
             if (hit(event.x, event.y, visibleButtonCenter(), 22f)) { state.isGuideVisible = !state.isGuideVisible; invalidate(); canvasView.invalidate(); return true }
         }
-        if (type == "OFF" || !state.isGuideVisible || state.isGuideLocked) return false
+        if ((ruler == "OFF" && sym == "OFF") || !state.isGuideVisible || state.isGuideLocked) return false
         state.ensureLayout(docWidth(), docHeight())
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 dragging = Drag.NONE
                 val x = event.x; val y = event.y
-                if (type in RulerState.LINE_TYPES) {
-                    val t = state.current(type) ?: return false
-                    val h = handles(type, t)
-                    // Specific handles win over the centre when they overlap.
-                    val found = h.filter { it.first != Drag.CENTER }.firstOrNull { hit(x, y, it.second) }
-                        ?: h.firstOrNull { it.first == Drag.CENTER && hit(x, y, it.second) }
-                    if (found != null) {
-                        dragging = found.first
-                    } else {
-                        // Tap another ruler's centre to select it (and start moving it).
-                        val idx = state.rulersOf(type).indexOfFirst { hit(x, y, Pair(screenX(it.centerX), screenY(it.centerY))) }
-                        if (idx >= 0) { state.selectRuler(type, idx); dragging = Drag.CENTER; invalidate() }
-                    }
-                    state.current(type)?.let { cur ->
-                        grabDx = screenX(cur.centerX) - x; grabDy = screenY(cur.centerY) - y
-                    }
-                } else if (type == "Perspective") {
-                    val t = state.rulerTransform
-                    val c = perspectiveHandles(PerspectiveBox(t, state), t)
-                    dragging = when {
-                        hit(x, y, c[2]) -> Drag.ROTATE
-                        hit(x, y, c[1]) -> Drag.SIZE
-                        hit(x, y, c[0]) -> Drag.CENTER
-                        else -> Drag.NONE
-                    }
-                    grabDx = c[0].first - x; grabDy = c[0].second - y
-                } else {
-                    val t = state.rulerTransform
-                    val cxs = screenX(t.centerX); val cys = screenY(t.centerY)
-                    val a = Math.toRadians((t.rotation + phase(type)).toDouble())
-                    val handle = Pair(cxs + cos(a).toFloat() * 110f * density, cys + sin(a).toFloat() * 110f * density)
-                    dragging = when {
-                        hit(x, y, handle) -> Drag.ROTATE
-                        hit(x, y, Pair(cxs, cys)) -> Drag.CENTER
-                        else -> Drag.NONE
-                    }
-                    grabDx = cxs - x; grabDy = cys - y
+                // Candidates: (isSymmetry, handle). Specific handles win over centres; line rulers win over symmetry.
+                val cands = ArrayList<Pair<Boolean, Handle>>()
+                if (ruler != "OFF") state.current(ruler)?.let { t -> handles(ruler, t).forEach { cands += false to Handle(it.first, it.second) } }
+                if (sym != "OFF") state.current(sym)?.let { t -> symmetryHandles(sym, t).forEach { cands += true to it } }
+                val found = cands.firstOrNull { it.second.kind != Drag.CENTER && hit(x, y, it.second.pos) }
+                    ?: cands.firstOrNull { it.second.kind == Drag.CENTER && hit(x, y, it.second.pos) }
+                if (found != null) {
+                    dragSym = found.first; dragging = found.second.kind
+                    edgeX = found.second.ex; edgeY = found.second.ey
+                } else if (ruler != "OFF") {
+                    // Tap another ruler's centre to select it (and start moving it).
+                    val idx = state.rulersOf(ruler).indexOfFirst { hit(x, y, Pair(screenX(it.centerX), screenY(it.centerY))) }
+                    if (idx >= 0) { state.selectRuler(ruler, idx); dragSym = false; dragging = Drag.CENTER; invalidate() }
                 }
-                if (dragging != Drag.NONE) parent?.requestDisallowInterceptTouchEvent(true)
+                if (dragging != Drag.NONE) {
+                    val cur = if (dragSym) state.symmetryTransform else state.rulerTransform
+                    grabDx = screenX(cur.centerX) - x; grabDy = screenY(cur.centerY) - y
+                    parent?.requestDisallowInterceptTouchEvent(true)
+                }
                 return dragging != Drag.NONE
             }
             MotionEvent.ACTION_MOVE -> {
                 if (dragging == Drag.NONE) return false
-                val t = state.rulerTransform
+                val t = if (dragSym) state.symmetryTransform else state.rulerTransform
+                val type = if (dragSym) state.activeSymmetry else state.activeRuler
                 val cxs = screenX(t.centerX); val cys = screenY(t.centerY)
                 val angle = Math.toDegrees(atan2((event.y - cys).toDouble(), (event.x - cxs).toDouble())).toFloat()
                 val a = Math.toRadians(t.rotation.toDouble())
                 val vx = (event.x - cxs) / scale(); val vy = (event.y - cys) / scale()
+                val along = vx * cos(a).toFloat() + vy * sin(a).toFloat()
+                val across = -vx * sin(a).toFloat() + vy * cos(a).toFloat()
                 when (dragging) {
                     Drag.CENTER -> {
                         t.centerX = (event.x + grabDx - offsetX()) / scale()
@@ -370,13 +325,17 @@ class RulerGuideOverlay(
                     }
                     Drag.ROTATE -> t.rotation = when (type) {
                         "Elliptical", "Radial", "Perspective" -> angle - 90f
-                        else -> angle - phase(type)
+                        "Mirror", "Kaleidoscope", "Rotation" -> angle - (state.guideAngle(type) - t.rotation)
+                        else -> angle
                     }
                     Drag.ROTATE_FLIP -> t.rotation = angle + 180f
-                    Drag.RADIUS_X -> t.radiusX = (if (type == "Circular") hypot(vx, vy)
-                        else abs(vx * cos(a).toFloat() + vy * sin(a).toFloat())).coerceAtLeast(10f)
-                    Drag.RADIUS_Y -> t.radiusY = abs(-vx * sin(a).toFloat() + vy * cos(a).toFloat()).coerceAtLeast(10f)
+                    Drag.RADIUS_X -> t.radiusX = (if (type == "Circular") hypot(vx, vy) else abs(along)).coerceAtLeast(10f)
+                    Drag.RADIUS_Y -> t.radiusY = abs(across).coerceAtLeast(10f)
                     Drag.SIZE -> t.radiusX = (hypot(vx, vy) / 1.4142f).coerceAtLeast(20f)
+                    Drag.EDGE -> {
+                        if (edgeX != 0) t.radiusX = abs(along).coerceAtLeast(10f)
+                        if (edgeY != 0) t.radiusY = abs(across).coerceAtLeast(10f)
+                    }
                     Drag.NONE -> return false
                 }
                 invalidate()

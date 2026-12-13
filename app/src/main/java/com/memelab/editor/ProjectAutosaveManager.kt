@@ -3,6 +3,7 @@ package com.memelab.editor
 import android.os.Handler
 import android.os.Looper
 import java.io.File
+import java.io.FileOutputStream
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -56,7 +57,8 @@ class ProjectAutosaveManager(directory: File) {
                         try { writeSnapshot(snapshot) }
                         finally { handler.post { finishSave() } }
                     }
-                } catch (_: Exception) {
+                } catch (error: Exception) {
+                    AvaDiagnostics.record("ProjectAutosave", "Autosave operation failed; retaining recovery state", error)
                     snapshot.dispose()
                     finishSave()
                 }
@@ -95,7 +97,8 @@ class ProjectAutosaveManager(directory: File) {
                     handler.post { finishSave() }
                 }
             }
-        } catch (_: Exception) {
+        } catch (error: Exception) {
+                    AvaDiagnostics.record("ProjectAutosave", "Autosave operation failed; retaining recovery state", error)
             snapshot.dispose()
             finishSave()
             return false
@@ -121,26 +124,31 @@ class ProjectAutosaveManager(directory: File) {
                 temporaryFile.delete()
                 return false
             }
-            if (recoveryFile.exists() && !recoveryFile.delete()) return false
-            val committed = temporaryFile.renameTo(recoveryFile)
-            if (committed) {
-                pendingMarker.writeText(System.currentTimeMillis().toString())
-                true
-            } else {
-                temporaryFile.delete()
-                false
+            if (!AtomicProjectFile.replace(temporaryFile, recoveryFile)) return false
+            val markerTemp = File(directory, "recovery.pending.tmp")
+            FileOutputStream(markerTemp).use { out ->
+                out.write(System.currentTimeMillis().toString().toByteArray(Charsets.UTF_8))
+                out.fd.sync()
             }
-        } catch (_: Exception) {
+            AtomicProjectFile.replace(markerTemp, pendingMarker)
+            true
+        } catch (error: Exception) {
+                    AvaDiagnostics.record("ProjectAutosave", "Autosave operation failed; retaining recovery state", error)
             temporaryFile.delete()
             false
-        } catch (_: OutOfMemoryError) {
+        } catch (error: OutOfMemoryError) { AvaDiagnostics.record("ProjectAutosave", "Autosave skipped due to memory pressure", error)
             temporaryFile.delete()
             false
         }
     }
 
-    fun hasPendingRecovery(): Boolean = pendingMarker.exists() && recoveryFile.exists() && recoveryFile.length() > 0L
-    fun recoveryTimestamp(): Long = if (hasPendingRecovery()) pendingMarker.readText().trim().toLongOrNull() ?: recoveryFile.lastModified() else 0L
+    // The recovery archive itself is authoritative; the timestamp marker is supplementary metadata.
+    // This also discovers a checkpoint if the process died between publishing the archive and marker.
+    fun hasPendingRecovery(): Boolean = recoveryFile.exists() && recoveryFile.isFile && recoveryFile.length() > 0L
+    fun recoveryTimestamp(): Long = if (hasPendingRecovery()) {
+        runCatching { if (pendingMarker.exists()) pendingMarker.readText().trim().toLongOrNull() else null }.getOrNull()
+            ?: recoveryFile.lastModified()
+    } else 0L
     fun recoveryFile(): File = recoveryFile
     fun markRecovered() {
         cancelPendingDebounce()
@@ -153,7 +161,7 @@ class ProjectAutosaveManager(directory: File) {
     /** Wait for any in-flight checkpoint write before deleting it, so an older worker cannot recreate it. */
     fun markProjectSaved() {
         cancelPendingDebounce()
-        try { worker.submit { }.get(7, TimeUnit.SECONDS) } catch (_: Exception) { /* cleanup below is still best-effort */ }
+        try { worker.submit { }.get(7, TimeUnit.SECONDS) } catch (error: Exception) { AvaDiagnostics.record("ProjectAutosave", "Worker shutdown wait did not complete; cleanup remains best-effort", error) }
         pendingMarker.delete()
         recoveryFile.delete()
         temporaryFile.delete()

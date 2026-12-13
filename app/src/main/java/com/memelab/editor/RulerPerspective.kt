@@ -106,8 +106,8 @@ class PerspectiveBox(private val t: RulerTransform, private val state: RulerStat
 /** Identity first, then one projective copy per other cell of the face the stroke started on (nearest 64 cells). */
 fun perspectiveTransforms(state: RulerState): List<RulerSymmetryTransform> {
     val identity = RulerSymmetryTransform(1f, 0f, 0f, 1f, 0f, 0f)
-    val anchor = state.perspectiveAnchor ?: return listOf(identity)
-    val box = PerspectiveBox(state.rulerTransform, state)
+    val anchor = state.symmetryAnchor ?: return listOf(identity)
+    val box = PerspectiveBox(state.symmetryTransform, state)
     val (face, i0, j0) = box.cellAt(anchor) ?: return listOf(identity)
     val src = box.cellQuad(face, i0, j0)
     val cells = ArrayList<Triple<Int, Int, Float>>()

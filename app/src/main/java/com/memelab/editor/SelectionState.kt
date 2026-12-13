@@ -10,10 +10,13 @@ class SelectionState {
         private set
     var expandContractPx: Int = 0
         set(value) { field = value.coerceIn(-20, 20) }
+    var colorRangeTolerancePct: Int = 18
+        set(value) { field = value.coerceIn(0, 100) }
     var isPopoverOpen: Boolean = false
         internal set
 
     fun sync(canvas: MemeCanvasView) {
+        colorRangeTolerancePct = canvas.selectByColorTolerancePct
         hasSelection = canvas.hasActiveSelection()
         hasClipboardContent = canvas.hasSelectionClipboardContent()
         selectionMode = when (canvas.selectionMode) {

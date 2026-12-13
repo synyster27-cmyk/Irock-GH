@@ -5,16 +5,13 @@ import android.graphics.*
 import android.view.MotionEvent
 import java.io.File
 import java.io.FileOutputStream
+import java.io.ByteArrayOutputStream
 import android.view.View
 import com.memelab.editor.tools.*
 import java.nio.ByteBuffer
 import kotlin.math.max
 import android.os.Handler
 import android.os.Looper
-
-enum class SelectionMode { SET, ADD, SUBTRACT }
-
-enum class CanvasTool { BRUSH, SMUDGE, SOFTEN, FILL, SURROUNDING_FILL, SURROUNDING_ERASER, SELECTION_BRUSH, SELECTION_ERASER, MAGIC_WAND, LASSO, POLYGONAL_LASSO, MAGNETIC_LASSO, SELECT_BY_COLOR, EYEDROPPER, FRAME_DIVIDER, VECTOR_SHAPE, VECTOR_SELECT, VECTOR_PEN, SPECIAL_LASSO_FILL, SPECIAL_LASSO_ERASER, SPECIAL_LIQUIFY, SPECIAL_COPY, SPECIAL_GRADATION, VECTOR_ERASER, HEALING_CLONE }
 
 /** Slim artwork canvas plus an independent raster selection layer. */
 class MemeCanvasView(context: Context) : View(context) {
@@ -368,6 +365,8 @@ class MemeCanvasView(context: Context) : View(context) {
             invalidate()
         }
     private var shapeGestureActive = false
+    /** True while a finished shape outline is being replayed through the brush ('Draw Line by Brush'). */
+    private var shapeBrushReplay = false
     private var shapeGestureStart = PointF()
     private var shapeGestureCurrent = PointF()
     private val shapeGesturePoints = mutableListOf<PointF>()
@@ -553,7 +552,16 @@ class MemeCanvasView(context: Context) : View(context) {
     }
     // Full layer-stack snapshots make structural operations (especially Merge Down) undoable.
     /** Before-pixels of one rectangle of one raster layer; a cheap history step for single-layer strokes. */
-    private class PixelDelta(val layerId: String, val left: Int, val top: Int, val pixels: Bitmap)
+    /** A changed rectangle stored as PNG when that is smaller, otherwise as its raw bitmap. */
+    private class PixelDelta(
+        val layerId: String,
+        val left: Int,
+        val top: Int,
+        val width: Int,
+        val height: Int,
+        val pixels: Bitmap? = null,
+        val compressedPixels: ByteArray? = null
+    )
     private data class LayerStackSnapshot(
         val layers: MutableList<CanvasElement>,
         val activeIndex: Int,
@@ -678,9 +686,9 @@ class MemeCanvasView(context: Context) : View(context) {
      * invalidation to avoid leaving stale mirrored pixels on screen.
      */
     private fun invalidateBrushSegment(x0: Float, y0: Float, x1: Float, y1: Float) {
-        val activeRuler = rulerState?.activeRuler
+        val activeSymmetry = rulerState?.activeSymmetry
         val hasSymmetryCopies =
-            activeRuler == "Mirror" || activeRuler == "Quad" || activeRuler == "Kaleidoscope" || activeRuler == "Array" || activeRuler == "Perspective" ||
+            (activeSymmetry != null && activeSymmetry != "OFF") ||
             stage21RulerMode in setOf("Symmetry", "Radial", "Multi-axis Symmetry")
         if (hasSymmetryCopies) {
             invalidate()
@@ -704,17 +712,10 @@ class MemeCanvasView(context: Context) : View(context) {
         }
     }
 
-    private fun normalizeViewAngle(angle: Float): Float {
-        var a = angle % 360f
-        if (a > 180f) a -= 360f
-        if (a < -180f) a += 360f
-        return a
-    }
-
     var onViewportRotationChanged: ((Float, Boolean) -> Unit)? = null
 
     fun rotateViewportBy(degrees: Float) {
-        viewRotationDegrees = normalizeViewAngle(viewRotationDegrees + degrees)
+        viewRotationDegrees = CanvasAngleMath.normalizeDegrees(viewRotationDegrees + degrees)
         onViewportRotationChanged?.invoke(viewRotationDegrees, false)
         onViewportChanged?.invoke(); invalidate()
     }
@@ -857,7 +858,7 @@ class MemeCanvasView(context: Context) : View(context) {
                 if (!navActive) return false
                 if (event.pointerCount >= 2) {
                     navMetrics(event, navTmp)
-                    val doc = artwork!!
+                    val doc = artwork ?: return false
                     // Keep the artwork point beneath the gesture midpoint anchored while
                     // zooming, rotating and panning the viewport together.
                     val anchor = screenToDocument(navLastMidX, navLastMidY)
@@ -865,9 +866,9 @@ class MemeCanvasView(context: Context) : View(context) {
                     viewZoom = (viewZoom * factor).coerceIn(0.5f, 32f)
                     if (event.pointerCount == 2) {
                         val angle = Math.toDegrees(kotlin.math.atan2((event.getY(1)-event.getY(0)).toDouble(), (event.getX(1)-event.getX(0)).toDouble())).toFloat()
-                        val rotationDelta = normalizeViewAngle(angle - navLastAngle)
+                        val rotationDelta = CanvasAngleMath.normalizeDegrees(angle - navLastAngle)
                         if (kotlin.math.abs(rotationDelta) > 0.01f) {
-                            viewRotationDegrees = normalizeViewAngle(viewRotationDegrees + rotationDelta)
+                            viewRotationDegrees = CanvasAngleMath.normalizeDegrees(viewRotationDegrees + rotationDelta)
                             navRotationChanged = true
                             onViewportRotationChanged?.invoke(viewRotationDegrees, true)
                         }
@@ -920,7 +921,7 @@ class MemeCanvasView(context: Context) : View(context) {
                 } else if (event.actionMasked == MotionEvent.ACTION_UP) {
                     // Gentle cardinal snapping makes straightening the canvas easy.
                     val nearest = (kotlin.math.round(viewRotationDegrees / 90f) * 90f)
-                    if (kotlin.math.abs(normalizeViewAngle(viewRotationDegrees - nearest)) <= 2.5f) viewRotationDegrees = normalizeViewAngle(nearest)
+                    if (kotlin.math.abs(CanvasAngleMath.normalizeDegrees(viewRotationDegrees - nearest)) <= 2.5f) viewRotationDegrees = CanvasAngleMath.normalizeDegrees(nearest)
                     onViewportChanged?.invoke(); invalidate()
                 }
                 if (navRotationChanged) onViewportRotationChanged?.invoke(viewRotationDegrees, false)
@@ -937,6 +938,9 @@ class MemeCanvasView(context: Context) : View(context) {
     /** Starts a fresh document at the chosen pixel dimensions. */
     @Suppress("UNUSED_PARAMETER")
     fun createNewCanvas(canvasWidth: Int, canvasHeight: Int, background: Int = Color.TRANSPARENT) {
+        // Do not recycle a layer bitmap while Smudge/Soften still has queued writes to it.
+        drainStrokeWorker()
+        stroker?.dispose(); stroker = null
         viewZoom = 1f; viewPanX = 0f; viewPanY = 0f; viewRotationDegrees = 0f
         val w = canvasWidth.coerceIn(64, 8192); val h = canvasHeight.coerceIn(64, 8192)
         historyTransactionOpen = false
@@ -948,17 +952,19 @@ class MemeCanvasView(context: Context) : View(context) {
         // The document bounds are represented by a normal transparent first layer,
         // not an opaque paper/background artwork layer. Canvas preview is drawn separately.
         artwork = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also { it.eraseColor(Color.TRANSPARENT) }
-        layers.add(PaintLayer("Layer 1", artwork!!))
+        artwork?.let { layers.add(PaintLayer("Layer 1", it)) } ?: return
         activeLayerIndex = 0
         if (background == Color.TRANSPARENT) {
-            paperMode = 3
+            // Show transparent documents on a clean white editing matte, like a paper workspace.
+            // This is view-only; no white pixels or background layer are added to the document.
+            paperMode = 0
             canvasPaperPreviewColor = null
         } else {
             paperMode = 0
             canvasPaperPreviewColor = background
         }
         selectionMask?.takeUnless { it.isRecycled }?.recycle(); selectionMask = Bitmap.createBitmap(w, h, Bitmap.Config.ALPHA_8)
-        selectionCanvas = Canvas(selectionMask!!); hasSelection = false
+        selectionMask?.let { selectionCanvas = Canvas(it) }; hasSelection = false
         selectionUndo.clear(); selectionRedo.clear(); invalidate(); onSelectionStateChanged?.invoke(); publishHistoryState()
     }
 
@@ -977,7 +983,7 @@ class MemeCanvasView(context: Context) : View(context) {
         if (selectionMask?.let { !it.isRecycled && it.width == w && it.height == h } == true) return
         selectionMask?.takeUnless { it.isRecycled }?.recycle()
         selectionMask = Bitmap.createBitmap(w, h, Bitmap.Config.ALPHA_8)
-        selectionCanvas = Canvas(selectionMask!!); hasSelection = false
+        selectionMask?.let { selectionCanvas = Canvas(it) }; hasSelection = false
     }
 
     private fun snapshotSelection(): ByteArray {
@@ -1032,14 +1038,29 @@ class MemeCanvasView(context: Context) : View(context) {
     fun setSelectionEraseMode(enabled: Boolean) { selectionErase = enabled; activeTool = if (enabled) CanvasTool.SELECTION_ERASER else CanvasTool.SELECTION_BRUSH; selectionEditing = true; invalidate() }
     fun setSelectionOverlayVisible(visible: Boolean) { selectionOverlayVisible = visible; invalidate() }
 
-    /** Canvas-only preview: 0 = white, 1 = light checker, 2 = dark checker, 3 = transparent/workspace. */
-    var paperMode: Int = 1
+    /** Canvas-only preview: 0 = white paper, 1 = light checker, 2 = dark checker, 3 = transparent/workspace.
+     * White is a display-only matte; document pixels and transparent exports remain unchanged. */
+    var paperMode: Int = 0
         set(value) { field = value.coerceIn(0, 3); canvasPaperPreviewColor = null; invalidate() }
     /** Optional canvas preview tint. This is display-only and is never rendered into exports. */
     private var canvasPaperPreviewColor: Int? = null
     private var paperCheckerBitmap: Bitmap? = null
     private var paperCheckerKey = -1
     private val paperCheckerPaint = Paint()
+    private val paperFramePath = Path()
+    private val paperFrameCorners = FloatArray(8)
+    private val paperFrameMatrix = Matrix()
+    private val paperFrameShadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.WHITE
+        style = Paint.Style.FILL
+        val density = resources.displayMetrics.density
+        setShadowLayer(14f * density, 0f, 3f * density, 0x66000000)
+    }
+    private val paperFrameEdgePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = 0xFFB8B8B8.toInt()
+        style = Paint.Style.STROKE
+        strokeWidth = resources.displayMetrics.density.coerceAtLeast(1f)
+    }
     private fun drawPaperChecker(target: Canvas, w: Int, h: Int) {
         if (paperMode !in 1..2) return
         val cell = (w / 40).coerceAtLeast(8)
@@ -1124,7 +1145,7 @@ class MemeCanvasView(context: Context) : View(context) {
         return try {
             ensureSelectionMask(); val b = selectionMask ?: return false
             FileOutputStream(file).use { out -> b.compress(Bitmap.CompressFormat.PNG, 100, out) }; true
-        } catch (_: Exception) { false }
+        } catch (error: Exception) { AvaDiagnostics.record("SelectionMask", "Could not save or load selection mask", error); false }
     }
     fun loadSelectionMask(file: File): Boolean {
         return try {
@@ -1133,7 +1154,7 @@ class MemeCanvasView(context: Context) : View(context) {
             ensureSelectionMask(); val target = selectionMask ?: run { decoded.recycle(); return false }
             target.eraseColor(Color.TRANSPARENT); Canvas(target).drawBitmap(decoded, null, Rect(0, 0, target.width, target.height), Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
             decoded.recycle(); selectionUndo.clear(); selectionRedo.clear(); refreshSelectionState(); invalidate(); true
-        } catch (_: Exception) { false }
+        } catch (error: Exception) { AvaDiagnostics.record("SelectionMask", "Could not save or load selection mask", error); false }
     }
     /** Selects the visible (non-transparent) pixels on the active raster layer. */
     fun selectOpaquePixelsFromActiveLayer(): Boolean {
@@ -1583,7 +1604,7 @@ class MemeCanvasView(context: Context) : View(context) {
                 val clippedPixels = Bitmap.createBitmap(docWidth, docHeight, Bitmap.Config.ARGB_8888)
                 layer.draw(Canvas(clippedPixels), Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
                 val mask = Paint(Paint.ANTI_ALIAS_FLAG).apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN) }
-                Canvas(clippedPixels).drawBitmap(previousEffectiveLayer!!, 0f, 0f, mask); mask.xfermode = null
+                previousEffectiveLayer?.let { Canvas(clippedPixels).drawBitmap(it, 0f, 0f, mask) }; mask.xfermode = null
                 val composite = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply { layer.blendMode.applyTo(this) }
                 target.drawBitmap(clippedPixels, 0f, 0f, composite); composite.xfermode = null
                 if (nextNeedsMask) effectiveCurrent = clippedPixels else clippedPixels.recycle()
@@ -1604,7 +1625,7 @@ class MemeCanvasView(context: Context) : View(context) {
     private fun invalidateBrushTiles(points: List<PointF>, size: Float, docWidth: Int, docHeight: Int) {
         val tree = layerTreeModel ?: return
         if (points.isEmpty()) return
-        val symmetry = rulerState?.activeRuler in setOf("Mirror", "Quad", "Kaleidoscope", "Array", "Perspective") ||
+        val symmetry = (rulerState?.activeSymmetry ?: "OFF") != "OFF" ||
             stage21RulerMode in setOf("Symmetry", "Radial", "Multi-axis Symmetry")
         if (symmetry) {
             LayerTreeRenderer.invalidateTreeRegionCache(tree)
@@ -1739,9 +1760,40 @@ class MemeCanvasView(context: Context) : View(context) {
         installLayerTree(tree); activeLayerIndex = layers.indexOf(merged).coerceAtLeast(0); invalidate(); return true
     }
 
+    /** Screen-space paper frame. Kept outside the document transform so its edge and shadow
+     * remain crisp at every zoom level; it is strictly presentation and never enters exports. */
+    private fun canvasPaperScreenPath(): Path? {
+        val doc = artwork ?: return null
+        val left = canvasOffsetX()
+        val top = canvasOffsetY()
+        val right = left + doc.width * canvasScale()
+        val bottom = top + doc.height * canvasScale()
+        val points = paperFrameCorners
+        points[0] = left;  points[1] = top
+        points[2] = right; points[3] = top
+        points[4] = right; points[5] = bottom
+        points[6] = left;  points[7] = bottom
+        paperFrameMatrix.setRotate(viewRotationDegrees, width / 2f, height / 2f)
+        paperFrameMatrix.mapPoints(points)
+        return paperFramePath.apply {
+            reset()
+            moveTo(points[0], points[1])
+            lineTo(points[2], points[3])
+            lineTo(points[4], points[5])
+            lineTo(points[6], points[7])
+            close()
+        }
+    }
+
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         val doc = artwork ?: return
+        val paperPath = canvasPaperScreenPath()
+        if (paperPath != null && (paperMode != 3 || canvasPaperPreviewColor != null)) {
+            // A restrained paper lift separates the canvas from the workspace without
+            // changing the editor layout or adding a document/background layer.
+            canvas.drawPath(paperPath, paperFrameShadowPaint)
+        }
         val save = canvas.save()
         canvas.rotate(viewRotationDegrees, width / 2f, height / 2f)
         canvas.translate(canvasOffsetX(), canvasOffsetY())
@@ -1758,20 +1810,29 @@ class MemeCanvasView(context: Context) : View(context) {
             }
             else -> canvas.drawColor(previewColor)
         }
-        val stackCache = strokeStackCache
-        val belowCache = strokeBelowCache
-        val liveTree = layerTreeModel
-        if (stackCache != null && !stackCache.isRecycled && stackCache.width == docWidth && stackCache.height == docHeight) {
-            strokeCachePaint.isFilterBitmap = viewportPreviewFilteringEnabled
-            canvas.drawBitmap(stackCache, 0f, 0f, strokeCachePaint)
-        } else if (belowCache != null && !belowCache.isRecycled && liveTree != null &&
-            strokeSplitIndex in 1 until liveTree.roots.size && belowCache.width == docWidth && belowCache.height == docHeight) {
-            strokeCachePaint.isFilterBitmap = viewportPreviewFilteringEnabled
-            canvas.drawBitmap(belowCache, 0f, 0f, strokeCachePaint)
-            renderTreeNodesForView(liveTree.roots.subList(strokeSplitIndex, liveTree.roots.size), canvas, docWidth, docHeight)
-        } else if (liveTree != null && drawVisibleTreeTiles(canvas, liveTree, docWidth, docHeight)) {
-            // The visible document region was composited from the bounded tile cache.
-        } else drawLayerStack(canvas, docWidth, docHeight)
+        // Smudge/Soften update layer pixels on the worker. Serialize document reads
+        // during compositing against those writes so a frame cannot sample a bitmap
+        // halfway through a pixel operation.
+        val layerReadLock = layerPixelLock.readLock()
+        layerReadLock.lock()
+        try {
+            val stackCache = strokeStackCache
+            val belowCache = strokeBelowCache
+            val liveTree = layerTreeModel
+            if (stackCache != null && !stackCache.isRecycled && stackCache.width == docWidth && stackCache.height == docHeight) {
+                strokeCachePaint.isFilterBitmap = viewportPreviewFilteringEnabled
+                canvas.drawBitmap(stackCache, 0f, 0f, strokeCachePaint)
+            } else if (belowCache != null && !belowCache.isRecycled && liveTree != null &&
+                strokeSplitIndex in 1 until liveTree.roots.size && belowCache.width == docWidth && belowCache.height == docHeight) {
+                strokeCachePaint.isFilterBitmap = viewportPreviewFilteringEnabled
+                canvas.drawBitmap(belowCache, 0f, 0f, strokeCachePaint)
+                renderTreeNodesForView(liveTree.roots.subList(strokeSplitIndex, liveTree.roots.size), canvas, docWidth, docHeight)
+            } else if (liveTree != null && drawVisibleTreeTiles(canvas, liveTree, docWidth, docHeight)) {
+                // The visible document region was composited from the bounded tile cache.
+            } else drawLayerStack(canvas, docWidth, docHeight)
+        } finally {
+            layerReadLock.unlock()
+        }
         gradientCanvasEditPreview?.takeUnless { it.isRecycled }?.let { preview ->
             val matrix = layers.firstOrNull { it.stableId == gradientCanvasEditLayerId }?.transform ?: Matrix()
             canvas.drawBitmap(preview, matrix, Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
@@ -1923,6 +1984,11 @@ class MemeCanvasView(context: Context) : View(context) {
             }
         }
         canvas.restoreToCount(save)
+        // Draw a fine screen-space edge after the document, keeping it sharp regardless
+        // of bitmap interpolation or canvas zoom. It is only a visual boundary.
+        paperPath?.let { frame ->
+            canvas.drawPath(frame, paperFrameEdgePaint)
+        }
         if (activeTool == CanvasTool.EYEDROPPER && eyedropperLongPressed && eyedropperMagnifierEnabled) {
             drawEyedropperMagnifier(canvas)
         }
@@ -2238,7 +2304,7 @@ class MemeCanvasView(context: Context) : View(context) {
         val replacement = PaintLayer(layer.name, result, layer.visible, layer.locked, layer.opacity, alphaLocked = layer.alphaLocked, referenceLayer = layer.referenceLayer, stableId = layer.stableId)
         replacement.blendMode = layer.blendMode; replacement.clipToBelow = layer.clipToBelow; replacement.fx = layer.fx; replacement.screenTone = layer.screenTone
         val tree = layerTreeModel
-        if (tree != null) { val leaf = findTreeLeaf(tree.roots, layer); val parent = leaf?.let(tree::findParent); val at = parent?.indexOf(leaf) ?: -1; if (at >= 0) parent!![at] = LayerLeaf(replacement) }
+        if (tree != null) { val leaf = findTreeLeaf(tree.roots, layer); val parent = leaf?.let(tree::findParent); val at = parent?.indexOf(leaf) ?: -1; if (at >= 0) parent?.set(at, LayerLeaf(replacement)) }
         layers[activeLayerIndex] = replacement
         if (artwork === oldBitmap) artwork = result
         src.takeUnless { it.isRecycled }?.recycle()
@@ -2319,7 +2385,7 @@ class MemeCanvasView(context: Context) : View(context) {
                 if (artwork === bmp) artwork = rendered
             }
             layer.transform.reset()
-        } catch (_: OutOfMemoryError) { /* keep the matrix; the layer still renders correctly */ }
+        } catch (error: OutOfMemoryError) { AvaDiagnostics.record("MemeCanvasView", "Perspective transform preview skipped due to memory pressure", error) /* keep the matrix; the layer still renders correctly */ }
     }
     fun cancelPerspectiveTransform() {
         if (!perspectiveMode) return
@@ -2513,13 +2579,6 @@ class MemeCanvasView(context: Context) : View(context) {
         return b.contains(p[0],p[1])
     }
 
-    private fun normalizeTransformAngle(value: Float): Float {
-        var angle = value % 360f
-        if (angle > 180f) angle -= 360f
-        if (angle < -180f) angle += 360f
-        return angle
-    }
-
     private fun updateTransformGesture(x:Float,y:Float) {
         val layer=layers.getOrNull(activeLayerIndex) ?: return
         layer.transform.set(transformStartMatrix)
@@ -2530,9 +2589,9 @@ class MemeCanvasView(context: Context) : View(context) {
                 val delta = Math.toDegrees(kotlin.math.atan2((y-transformPivot.y).toDouble(),(x-transformPivot.x).toDouble())).toFloat()-transformStartPointerAngle
                 val startValues = FloatArray(9).also { transformStartMatrix.getValues(it) }
                 val startAngle = Math.toDegrees(kotlin.math.atan2(startValues[Matrix.MSKEW_Y].toDouble(), startValues[Matrix.MSCALE_X].toDouble())).toFloat()
-                val requested = normalizeTransformAngle(startAngle + delta)
+                val requested = CanvasAngleMath.normalizeDegrees(startAngle + delta)
                 val applied = onTransformRotationChanged?.invoke(requested, true) ?: requested
-                layer.transform.postRotate(normalizeTransformAngle(applied - startAngle),transformPivot.x,transformPivot.y)
+                layer.transform.postRotate(CanvasAngleMath.normalizeDegrees(applied - startAngle),transformPivot.x,transformPivot.y)
             }
             TransformGesture.SCALE_X, TransformGesture.SCALE_Y, TransformGesture.SCALE_BOTH -> {
                 val pts=transformedFramePoints(layer,transformStartMatrix)
@@ -2866,7 +2925,7 @@ class MemeCanvasView(context: Context) : View(context) {
         val docY = docPoint.y
         if (gradientCanvasEditLayerId != null) return handleGradientCanvasEdit(event, docX, docY)
         if (handleStage27GuideEdit(event.actionMasked, docX, docY)) return true
-        if (activeTool == CanvasTool.VECTOR_SHAPE && shapeToolState?.let { it.activeShape != "OFF" || it.smartShapeEnabled } == true) {
+        if (!shapeBrushReplay && activeTool == CanvasTool.VECTOR_SHAPE && shapeToolState?.let { it.activeShape != "OFF" || it.smartShapeEnabled } == true) {
             return handleShapeToolTouch(event, docX, docY)
         }
         if (activeTool == CanvasTool.VECTOR_PEN) {
@@ -3002,7 +3061,7 @@ class MemeCanvasView(context: Context) : View(context) {
                     if (transformGesture == TransformGesture.ROTATE) {
                         val values = FloatArray(9).also { layers.getOrNull(activeLayerIndex)?.transform?.getValues(it) }
                         val angle = Math.toDegrees(kotlin.math.atan2(values[Matrix.MSKEW_Y].toDouble(), values[Matrix.MSCALE_X].toDouble())).toFloat()
-                        onTransformRotationChanged?.invoke(normalizeTransformAngle(angle), false)
+                        onTransformRotationChanged?.invoke(CanvasAngleMath.normalizeDegrees(angle), false)
                     }
                     if (transformGesture != TransformGesture.NONE) { transformGesture=TransformGesture.NONE; transformActiveHandle=-1; transformUndoCheckpointed=false; performClick(); invalidate(); publishHistoryState() }
                     return true
@@ -3011,7 +3070,7 @@ class MemeCanvasView(context: Context) : View(context) {
                     if (transformGesture == TransformGesture.ROTATE) {
                         val startValues = FloatArray(9).also { transformStartMatrix.getValues(it) }
                         val startAngle = Math.toDegrees(kotlin.math.atan2(startValues[Matrix.MSKEW_Y].toDouble(), startValues[Matrix.MSCALE_X].toDouble())).toFloat()
-                        onTransformRotationChanged?.invoke(normalizeTransformAngle(startAngle), false)
+                        onTransformRotationChanged?.invoke(CanvasAngleMath.normalizeDegrees(startAngle), false)
                     }
                     if (transformUndoCheckpointed) {
                         layers.getOrNull(activeLayerIndex)?.transform?.set(transformStartMatrix)
@@ -3072,9 +3131,9 @@ class MemeCanvasView(context: Context) : View(context) {
         }
         if (activeTool == CanvasTool.BRUSH) {
             val symmetryRuler = rulerState
-            if (symmetryRuler != null && symmetryRuler.activeRuler == "Perspective" && event.actionMasked == MotionEvent.ACTION_DOWN) {
+            if (symmetryRuler != null && symmetryRuler.activeSymmetry in setOf("Perspective") && event.actionMasked == MotionEvent.ACTION_DOWN) {
                 symmetryRuler.ensureLayout(bitmap.width, bitmap.height)
-                symmetryRuler.perspectiveAnchor = PointF(x, y)
+                symmetryRuler.symmetryAnchor = PointF(x, y)
             }
             val ruler = rulerState
             if (ruler != null && ruler.activeRuler in setOf("Straight", "Circular", "Elliptical", "Radial")) {
@@ -3132,7 +3191,7 @@ class MemeCanvasView(context: Context) : View(context) {
                             saveSpecialUndoOnce()
                             copyTargetStart = PointF(x, y); copyLastStamp = PointF(x, y)
                             if (specialMode.contains("Move") && !copyMoveSourceCleared) {
-                                val src=copySource!!; val r=(specialSize/2f).toInt().coerceAtLeast(1)
+                                val src=copySource ?: return; val r=(specialSize/2f).toInt().coerceAtLeast(1)
                                 Canvas(bitmap).drawRect(src.x-r, src.y-r, src.x+r, src.y+r, Paint().apply { xfermode=PorterDuffXfermode(PorterDuff.Mode.CLEAR) })
                                 copyMoveSourceCleared=true
                             }
@@ -3187,7 +3246,7 @@ class MemeCanvasView(context: Context) : View(context) {
                                 configureBrush()
                                 brushStrokeInProgress = true
                                 strokeBitmap = Bitmap.createBitmap(bitmap.width, bitmap.height, Bitmap.Config.ARGB_8888)
-                                Canvas(strokeBitmap!!).drawPoint(x, y, brushPaint)
+                                strokeBitmap?.let { Canvas(it).drawPoint(x, y, brushPaint) }
                             }
                             CanvasTool.HEALING_CLONE -> {
                                 val anchor = healingCloneSource
@@ -3198,8 +3257,8 @@ class MemeCanvasView(context: Context) : View(context) {
                                     healingCloneDestination = PointF(x, y)
                                     healingCloneSnapshot?.takeIf { !it.isRecycled }?.recycle()
                                     healingCloneSnapshot = bitmap.copy(Bitmap.Config.ARGB_8888, false)
-                                    HealingCloneEngine.dab(bitmap, healingCloneSnapshot!!, x, y, anchor.x, anchor.y,
-                                        healingCloneSize, healingCloneStrength, healingCloneFeather, healingCloneMode == "Healing")
+                                    healingCloneSnapshot?.let { HealingCloneEngine.dab(bitmap, it, x, y, anchor.x, anchor.y,
+                                        healingCloneSize, healingCloneStrength, healingCloneFeather, healingCloneMode == "Healing") }
                                 }
                             }
                             CanvasTool.SMUDGE -> stroker = SmudgeStroker(bitmap, SmudgeSettings(
@@ -3446,7 +3505,7 @@ class MemeCanvasView(context: Context) : View(context) {
                     if (specialMode.contains("Move")) copyLastStamp?.let { stampCopy(bitmap, it, it) }
                     copyTargetStart = null; copyLastStamp = null
                 }
-                else if (alphaLockMask != null && activeTool in setOf(CanvasTool.SMUDGE, CanvasTool.SOFTEN)) applyAlphaLockPreserveAlpha(bitmap, alphaLockMask!!)
+                else if (alphaLockMask != null && activeTool in setOf(CanvasTool.SMUDGE, CanvasTool.SOFTEN)) alphaLockMask?.let { applyAlphaLockPreserveAlpha(bitmap, it) }
                 alphaLockMask?.recycle(); alphaLockMask = null
                 fillGestureSample?.takeIf { it !== bitmap }?.recycle(); fillGestureSample = null; continuousFillVisited.clear()
                 brushStrokeInProgress = false
@@ -3670,26 +3729,21 @@ class MemeCanvasView(context: Context) : View(context) {
         return PointF(bestX.toFloat(), bestY.toFloat())
     }
 
-    /** Selects all pixels within an RGB distance of the tapped sample across the chosen reference composite. */
+    /** Selects pixels in the sampled color range across the configured reference composite. */
     fun selectByColor(x: Int, y: Int, tolerancePct: Int = selectByColorTolerancePct) {
         val base = artwork ?: return
         val sample = samplingBitmap(base)
-        val w = sample.width; val h = sample.height
-        val sx = x.coerceIn(0, w-1); val sy = y.coerceIn(0, h-1)
-        val pixels = IntArray(w*h); sample.getPixels(pixels, 0, w, 0, 0, w, h)
-        if (sample !== base) sample.recycle()
-        val target = pixels[sy*w+sx]
-        val tr=(target shr 16) and 255; val tg=(target shr 8) and 255; val tb=target and 255
-        val threshold = (tolerancePct.coerceIn(0,100) / 100f * 441f).let { it*it }
-        val mask = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-        val out = IntArray(pixels.size)
-        for (i in pixels.indices) {
-            val c=pixels[i]; val dr=((c shr 16) and 255)-tr; val dg=((c shr 8) and 255)-tg; val db=(c and 255)-tb
-            val dist=(dr*dr+dg*dg+db*db).toFloat()
-            if (dist <= threshold && ((c ushr 24) and 255) > 0) out[i]=Color.WHITE
+        try {
+            val mask = ColorRangeSelectionEngine.createMask(sample, x, y, tolerancePct) ?: return
+            try {
+                compositeSelection(mask)
+            } finally {
+                if (!mask.isRecycled) mask.recycle()
+            }
+        } finally {
+            if (sample !== base && !sample.isRecycled) sample.recycle()
         }
-        mask.setPixels(out, 0, w, 0, 0, w, h)
-        compositeSelection(mask); mask.recycle(); invalidate()
+        invalidate()
     }
 
     /** Configure editable vanishing points in document coordinates. */
@@ -3871,7 +3925,6 @@ class MemeCanvasView(context: Context) : View(context) {
         val shape = resolvedSmartShapeName(recognizedName)
         val commitState = ShapeToolState().also {
             it.activeShape = shape
-            it.fillShape = config.fillShape
             it.polygonSides = when {
                 recognizedName == "Triangle" -> 3
                 recognizedName == "Polygon" && config.activeShape == "OFF" -> ShapeGeometryEngine.estimatePolygonSides(shapeGesturePoints)
@@ -3882,13 +3935,85 @@ class MemeCanvasView(context: Context) : View(context) {
         val (geometryStart, geometryEnd) = shapeGeometryBounds(shape, config)
         val commands = ShapeGeometryEngine.buildCommands(shape, geometryStart, geometryEnd, commitState, shapeGesturePoints)
         if (commands.isEmpty()) return
-        val closed = shape in ShapeToolState.CLOSED_SHAPES || recognizedName == "Triangle"
+        // Per-shape switches from the ibis panel (Draw Line by Brush, Fill, Anti-aliasing, Fill with Current Color, Fill Color).
+        val options = config.optionsFor(shape)
+        val fillEnabled = options.fill && ShapeToolState.supportsFill(shape)
+        val fillColor = if (options.fillWithCurrentColor) brushColor else options.fillColor
         val style = VectorStyle(
             strokeColor = brushColor,
-            fillColor = if (closed && config.fillShape) brushColor else null,
+            fillColor = if (fillEnabled) fillColor else null,
             strokeWidth = brushSize.coerceAtLeast(0.5f)
         )
-        rasterizeShapeToActiveLayer(commands, style, shape)
+        if (!options.drawLineByBrush) {
+            rasterizeShapeToActiveLayer(commands, style, shape, drawStroke = true, fillAntiAlias = options.antiAlias)
+            return
+        }
+        // Draw Line by Brush: the fill is painted first, then the outline is stroked with the current brush.
+        if (fillEnabled || !shapeBrushTargetUsable()) {
+            rasterizeShapeToActiveLayer(commands, style, shape, drawStroke = false, fillAntiAlias = options.antiAlias)
+        }
+        replayShapeWithBrush(commands)
+    }
+
+    private fun shapeBrushTargetUsable(): Boolean {
+        val layer = layers.getOrNull(activeLayerIndex) as? PaintLayer ?: return false
+        return layer.bitmap.width == documentWidth && layer.bitmap.height == documentHeight && layer.transform.isIdentity
+    }
+
+    /**
+     * "Draw Line by Brush": walks the finished shape outline and feeds it through the normal brush pipeline as
+     * synthetic touch events, so the active brush, size, opacity, symmetry rulers, selection restriction and
+     * Alpha Lock behave exactly as for a hand-drawn stroke. Each sub-path (an arrow has two) is its own stroke.
+     * Stabilizer is bypassed because the outline is already exact.
+     */
+    private fun replayShapeWithBrush(commands: List<VectorCommand>) {
+        if (layers.getOrNull(activeLayerIndex)?.locked == true) return
+        val path = VectorObject(commands = commands.toMutableList()).toPath()
+        val measure = android.graphics.PathMeasure(path, false)
+        val contours = mutableListOf<List<PointF>>()
+        val pos = FloatArray(2)
+        val baseStep = (brushSize / 5f).coerceIn(1.5f, 12f)
+        do {
+            val length = measure.length
+            if (length <= 0.01f) continue
+            val step = maxOf(baseStep, length / 2500f)
+            val points = ArrayList<PointF>()
+            var d = 0f
+            while (d < length) { measure.getPosTan(d, pos, null); points.add(PointF(pos[0], pos[1])); d += step }
+            measure.getPosTan(length, pos, null); points.add(PointF(pos[0], pos[1]))
+            contours.add(points)
+        } while (measure.nextContour())
+        if (contours.isEmpty()) return
+
+        val savedTool = activeTool
+        val savedStabilizer = stabilizer
+        val savedToolCallback = onToolStateChanged
+        shapeBrushReplay = true
+        onToolStateChanged = null
+        try {
+            activeTool = CanvasTool.BRUSH
+            stabilizer = 0
+            var t = android.os.SystemClock.uptimeMillis()
+            for (points in contours) {
+                if (points.size < 2) continue
+                val downTime = t
+                fun send(action: Int, p: PointF) {
+                    val sp = documentToScreen(p.x, p.y)
+                    val ev = MotionEvent.obtain(downTime, t, action, sp.x, sp.y, 1f, 1f, 0, 1f, 1f, 0, 0)
+                    try { onTouchEvent(ev) } finally { ev.recycle() }
+                    t += 4
+                }
+                send(MotionEvent.ACTION_DOWN, points.first())
+                for (i in 1 until points.lastIndex) send(MotionEvent.ACTION_MOVE, points[i])
+                send(MotionEvent.ACTION_MOVE, points.last())
+                send(MotionEvent.ACTION_UP, points.last())
+            }
+        } finally {
+            stabilizer = savedStabilizer
+            activeTool = savedTool
+            onToolStateChanged = savedToolCallback
+            shapeBrushReplay = false
+        }
     }
 
     /**
@@ -3898,7 +4023,7 @@ class MemeCanvasView(context: Context) : View(context) {
      * moved/transformed layer, wrong size) a new paint layer is created for the shape instead.
      * Selection restriction and Alpha Lock are honoured like any other brush stroke.
      */
-    private fun rasterizeShapeToActiveLayer(commands: List<VectorCommand>, style: VectorStyle, name: String) {
+    private fun rasterizeShapeToActiveLayer(commands: List<VectorCommand>, style: VectorStyle, name: String, drawStroke: Boolean = true, fillAntiAlias: Boolean = true) {
         val current = layers.getOrNull(activeLayerIndex)
         if (current?.locked == true) return
         val dw = documentWidth; val dh = documentHeight
@@ -3917,9 +4042,9 @@ class MemeCanvasView(context: Context) : View(context) {
         val sc = Canvas(shapeBmp)
         val path = VectorObject(commands = commands.toMutableList(), style = style).toPath()
         style.fillColor?.let { fill ->
-            sc.drawPath(path, Paint(Paint.ANTI_ALIAS_FLAG).apply { this.style = Paint.Style.FILL; color = fill; alpha = style.alpha.coerceIn(0, 255) })
+            sc.drawPath(path, Paint(if (fillAntiAlias) Paint.ANTI_ALIAS_FLAG else 0).apply { this.style = Paint.Style.FILL; color = fill; alpha = style.alpha.coerceIn(0, 255) })
         }
-        sc.drawPath(path, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        if (drawStroke) sc.drawPath(path, Paint(Paint.ANTI_ALIAS_FLAG).apply {
             this.style = Paint.Style.STROKE; color = style.strokeColor; alpha = style.alpha.coerceIn(0, 255)
             strokeWidth = style.strokeWidth.coerceAtLeast(0.1f); strokeCap = style.cap; strokeJoin = style.join
         })
@@ -3954,7 +4079,6 @@ class MemeCanvasView(context: Context) : View(context) {
         val previewShape = when (shape) { "Triangle" -> "Polygon"; null -> "Polyline"; else -> shape }
         val previewState = ShapeToolState().also {
             it.activeShape = previewShape
-            it.fillShape = config.fillShape
             it.polygonSides = when {
                 shape == "Triangle" -> 3
                 shape == "Polygon" && config.activeShape == "OFF" -> ShapeGeometryEngine.estimatePolygonSides(shapeGesturePoints)
@@ -3966,8 +4090,11 @@ class MemeCanvasView(context: Context) : View(context) {
         val commands = ShapeGeometryEngine.buildCommands(previewShape, geometryStart, geometryEnd, previewState, shapeGesturePoints)
         if (commands.isEmpty()) return
         val path = VectorObject(commands = commands.toMutableList()).toPath()
-        if (config.fillShape && previewShape in ShapeToolState.CLOSED_SHAPES) {
-            val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = brushColor; style = Paint.Style.FILL; alpha = 65 }
+        val options = config.optionsFor(previewShape)
+        if (options.fill && ShapeToolState.supportsFill(previewShape)) {
+            val fill = Paint(if (options.antiAlias) Paint.ANTI_ALIAS_FLAG else 0).apply {
+                color = if (options.fillWithCurrentColor) brushColor else options.fillColor; style = Paint.Style.FILL; alpha = 65
+            }
             canvas.drawPath(path, fill)
         }
         val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -4519,7 +4646,7 @@ class MemeCanvasView(context: Context) : View(context) {
         }
         drawSource()
         val ruler = rulerState
-        if (ruler != null && ruler.activeRuler in setOf("Mirror", "Quad", "Kaleidoscope", "Array", "Perspective")) {
+        if (ruler != null && ruler.activeSymmetry != "OFF") {
             getRulerSymmetryTransforms(ruler).drop(1).forEach { transform ->
                 val matrix = Matrix().apply {
                     setValues(transform.values())
@@ -4843,7 +4970,7 @@ class MemeCanvasView(context: Context) : View(context) {
         // Apply symmetry once, after brush dynamics and texture, so every reflected
         // copy receives identical stamp shape, pressure, taper, jitter and texture.
         val symmetryState = rulerState
-        if (symmetryState != null && symmetryState.activeRuler in setOf("Mirror", "Quad", "Kaleidoscope", "Array", "Perspective")) {
+        if (symmetryState != null && symmetryState.activeSymmetry != "OFF") {
             val symmetricStroke = renderRulerSymmetryCopies(stroke, symmetryState)
             if (symmetricStroke !== stroke) {
                 strokeBitmap = symmetricStroke
@@ -5168,15 +5295,18 @@ class MemeCanvasView(context: Context) : View(context) {
         val layerBytes = snapshot.layers.sumOf { layer ->
             when (layer) { is PaintLayer -> layer.bitmap.byteCount.toLong(); is ImageLayer -> layer.bitmap.byteCount.toLong() }
         }
-        val deltaBytes = snapshot.delta?.pixels?.takeUnless { it.isRecycled }?.byteCount?.toLong() ?: 0L
+        val deltaBytes = snapshot.delta?.let { delta ->
+            delta.compressedPixels?.size?.toLong()
+                ?: delta.pixels?.takeUnless { it.isRecycled }?.byteCount?.toLong()
+                ?: 0L
+        } ?: 0L
         return layerBytes + treeMaskBytes(snapshot.tree) + (snapshot.selectionMask?.byteCount?.toLong() ?: 0L) + deltaBytes
     }
 
     /** Bounds memory across undo and redo while always retaining the newest available step. */
     private fun historyMemoryBudgetBytes(): Long {
         val runtime = Runtime.getRuntime()
-        val availableHeap = runtime.maxMemory() - runtime.totalMemory() + runtime.freeMemory()
-        return minOf(64L * 1024L * 1024L, runtime.maxMemory() / 8L, (availableHeap / 3L).coerceAtLeast(8L * 1024L * 1024L))
+        return CanvasMemoryPolicy.historyBudgetBytes(runtime.maxMemory(), runtime.totalMemory(), runtime.freeMemory())
     }
 
     private fun pruneHistorySnapshots() {
@@ -5196,8 +5326,27 @@ class MemeCanvasView(context: Context) : View(context) {
     private fun restoreLayerStack(source: ArrayDeque<LayerStackSnapshot>, destination: ArrayDeque<LayerStackSnapshot>) {
         if (source.isEmpty()) return
         if (source.lastOrNull()?.delta != null) { applyPixelDelta(source, destination); return }
+        // A restore is a two-sided history operation: do not consume the requested
+        // undo/redo state unless the current document can first be captured on the
+        // opposite stack. Otherwise the operation would appear to succeed but make
+        // the reverse action impossible (commonly after memory pressure/OOM).
         val restored = source.removeLast()
-        checkpointLayerStack(destination, restored.label)
+        // Prepare every allocation that can fail before changing the live document.
+        // In particular, selection restoration used to copy its bitmap after the layer
+        // swap, which could leave a half-restored document on OutOfMemoryError.
+        val restoredSelection: Bitmap? = try {
+            restored.selectionMask?.takeUnless { it.isRecycled }?.copy(Bitmap.Config.ALPHA_8, true)
+        } catch (oom: OutOfMemoryError) {
+            source.addLast(restored)
+            publishHistoryState()
+            return
+        }
+        if (!checkpointLayerStack(destination, restored.label)) {
+            restoredSelection?.takeUnless { it.isRecycled }?.recycle()
+            source.addLast(restored)
+            publishHistoryState()
+            return
+        }
         layers.forEach { layer -> val b = when (layer) { is PaintLayer -> layer.bitmap; is ImageLayer -> layer.bitmap }; if (!b.isRecycled) b.recycle() }
         disposeTreeMasks(layerTreeModel)
         layers.clear(); layers.addAll(restored.layers)
@@ -5205,7 +5354,7 @@ class MemeCanvasView(context: Context) : View(context) {
         activeLayerIndex = restored.activeIndex.coerceIn(layers.indices)
         vectorDocument.layers.clear(); vectorDocument.layers.addAll(restored.vectors.layers); vectorDocument.activeLayerIndex = restored.vectors.activeLayerIndex
         selectionMask?.takeUnless { it.isRecycled }?.recycle()
-        selectionMask = restored.selectionMask?.copy(Bitmap.Config.ALPHA_8, true)
+        selectionMask = restoredSelection
         selectionCanvas = selectionMask?.let { Canvas(it) }
         hasSelection = restored.hasSelection
         selectionMode = restored.selectionMode
@@ -5298,7 +5447,7 @@ class MemeCanvasView(context: Context) : View(context) {
                 layers = mutableListOf(), activeIndex = activeLayerIndex, tree = null, vectors = VectorDocument(),
                 label = label, selectionMask = null, hasSelection = false, selectionMode = selectionMode,
                 gradientDocumentsJson = gradientLayerDocumentsJson,
-                delta = PixelDelta(layer.stableId, minX, minY, crop)
+                delta = createPixelDelta(layer.stableId, minX, minY, crop)
             ))
             clearLayerSnapshots(layerRedoStack)
             pruneHistorySnapshots()
@@ -5311,39 +5460,96 @@ class MemeCanvasView(context: Context) : View(context) {
     }
 
     private fun applyPixelDelta(source: ArrayDeque<LayerStackSnapshot>, destination: ArrayDeque<LayerStackSnapshot>) {
-        val entry = source.removeLast()
-        try { applyPixelDeltaEntry(entry, destination) } finally { disposeLayerSnapshot(entry) }
+        val entry = source.lastOrNull() ?: return
+        // Keep the source entry intact unless the opposite pixels have been captured
+        // successfully. This makes undo/redo atomic under memory pressure.
+        if (!applyPixelDeltaEntry(entry, destination)) {
+            publishHistoryState()
+            return
+        }
+        source.removeLast()
+        disposeLayerSnapshot(entry)
         historyTransactionOpen = false
         historyTransactionCheckpointAttempted = false
         invalidate()
         publishHistoryState()
     }
 
-    private fun applyPixelDeltaEntry(entry: LayerStackSnapshot, destination: ArrayDeque<LayerStackSnapshot>) {
-        val delta = entry.delta ?: return
-        val layerIndex = layers.indexOfFirst { it.stableId == delta.layerId }
-        val layer = layers.getOrNull(layerIndex) as? PaintLayer ?: return
-        val target = layer.bitmap
-        if (target.isRecycled || delta.pixels.isRecycled) return
-        val rw = delta.pixels.width; val rh = delta.pixels.height
-        if (delta.left < 0 || delta.top < 0 || delta.left + rw > target.width || delta.top + rh > target.height) return
-        // Capture what is there now so the opposite stack (redo or undo) can swap it back.
-        val opposite = try {
-            Bitmap.createBitmap(rw, rh, Bitmap.Config.ARGB_8888).also {
-                Canvas(it).drawBitmap(target, -delta.left.toFloat(), -delta.top.toFloat(), deltaSrcPaint)
+    private fun createPixelDelta(layerId: String, left: Int, top: Int, bitmap: Bitmap): PixelDelta {
+        val width = bitmap.width
+        val height = bitmap.height
+        // PNG is lossless. Keep it only when it saves memory; noisy brush textures often
+        // compress poorly, so those retain the raw bitmap instead of wasting CPU/heap.
+        return try {
+            val output = ByteArrayOutputStream()
+            if (bitmap.compress(Bitmap.CompressFormat.PNG, 100, output)) {
+                val bytes = output.toByteArray()
+                if (bytes.size < bitmap.byteCount) {
+                    bitmap.takeUnless { it.isRecycled }?.recycle()
+                    PixelDelta(layerId, left, top, width, height, compressedPixels = bytes)
+                } else {
+                    PixelDelta(layerId, left, top, width, height, pixels = bitmap)
+                }
+            } else {
+                PixelDelta(layerId, left, top, width, height, pixels = bitmap)
             }
+        } catch (oom: OutOfMemoryError) {
+            PixelDelta(layerId, left, top, width, height, pixels = bitmap)
+        } catch (error: Exception) {
+            PixelDelta(layerId, left, top, width, height, pixels = bitmap)
+        }
+    }
+
+    private fun materializePixelDelta(delta: PixelDelta): Bitmap? {
+        val raw = delta.pixels
+        if (raw != null) return raw.takeUnless { it.isRecycled }
+        val bytes = delta.compressedPixels ?: return null
+        return try {
+            val decoded = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return null
+            if (decoded.isRecycled || decoded.width != delta.width || decoded.height != delta.height) {
+                decoded.takeUnless { it.isRecycled }?.recycle()
+                null
+            } else decoded
         } catch (oom: OutOfMemoryError) { null }
-        Canvas(target).drawBitmap(delta.pixels, delta.left.toFloat(), delta.top.toFloat(), deltaSrcPaint)
-        if (opposite != null) {
+    }
+
+    private fun applyPixelDeltaEntry(entry: LayerStackSnapshot, destination: ArrayDeque<LayerStackSnapshot>): Boolean {
+        val delta = entry.delta ?: return false
+        val layerIndex = layers.indexOfFirst { it.stableId == delta.layerId }
+        val layer = layers.getOrNull(layerIndex) as? PaintLayer ?: return false
+        val target = layer.bitmap
+        if (target.isRecycled || delta.width <= 0 || delta.height <= 0 ||
+            delta.left < 0 || delta.top < 0 || delta.left + delta.width > target.width || delta.top + delta.height > target.height) return false
+
+        val requestedPixels = materializePixelDelta(delta) ?: return false
+        val decodedTemporary = delta.pixels == null
+        try {
+            // Capture and encode the opposite state before touching the live layer.
+            val oppositeBitmap = try {
+                Bitmap.createBitmap(delta.width, delta.height, Bitmap.Config.ARGB_8888).also {
+                    Canvas(it).drawBitmap(target, -delta.left.toFloat(), -delta.top.toFloat(), deltaSrcPaint)
+                }
+            } catch (oom: OutOfMemoryError) { null } ?: return false
+            val opposite = try {
+                createPixelDelta(delta.layerId, delta.left, delta.top, oppositeBitmap)
+            } catch (error: Throwable) {
+                oppositeBitmap.takeUnless { it.isRecycled }?.recycle()
+                return false
+            }
             destination.addLast(LayerStackSnapshot(
                 layers = mutableListOf(), activeIndex = layerIndex, tree = null, vectors = VectorDocument(),
                 label = entry.label, selectionMask = null, hasSelection = false, selectionMode = selectionMode,
                 gradientDocumentsJson = gradientLayerDocumentsJson,
-                delta = PixelDelta(delta.layerId, delta.left, delta.top, opposite)
+                delta = opposite
             ))
+            // Store the reverse step first, then enforce the shared bounded history policy.
             pruneHistorySnapshots()
+            Canvas(target).drawBitmap(requestedPixels, delta.left.toFloat(), delta.top.toFloat(), deltaSrcPaint)
+            activeLayerIndex = layerIndex
+            return true
+        } finally {
+            if (decodedTemporary) requestedPixels.takeUnless { it.isRecycled }?.recycle()
         }
-        activeLayerIndex = layerIndex
     }
 
     // ---- Brush stroke display cache ------------------------------------------------------------
@@ -5376,6 +5582,18 @@ class MemeCanvasView(context: Context) : View(context) {
         is AdjustmentLayerNode -> false
     }
 
+    /**
+     * Optional full-document preview bitmaps must not consume the heap reserve needed by
+     * the active document, history, and editor UI. Returning false is safe: callers simply
+     * use the existing uncached/live rendering path.
+     */
+    private fun hasTransientBitmapBudget(width: Int, height: Int): Boolean {
+        val runtime = Runtime.getRuntime()
+        return CanvasMemoryPolicy.hasTransientBitmapBudget(
+            width, height, runtime.maxMemory(), runtime.totalMemory(), runtime.freeMemory()
+        )
+    }
+
     private fun beginStrokeBelowCache(docWidth: Int, docHeight: Int) {
         releaseStrokeStackCache()
         if (docWidth <= 0 || docHeight <= 0) return
@@ -5386,11 +5604,9 @@ class MemeCanvasView(context: Context) : View(context) {
         // A clipped node needs the layer it clips to, so include that base in the live part.
         while (split > 0 && tree.roots[split].clipToBelow) split--
         if (split == 0) return // nothing below worth caching
-        // The cache is a full-document bitmap per stroke. On a big canvas with little free heap, skip it
-        // (the stack is then drawn live, which is slower but cannot run the app out of memory).
-        val rt = Runtime.getRuntime()
-        val freeHeap = rt.maxMemory() - rt.totalMemory() + rt.freeMemory()
-        if (docWidth.toLong() * docHeight * 4L > (freeHeap - maxOf(24L * 1024L * 1024L, rt.maxMemory() / 6L))) return
+        // This is an optional full-document bitmap. Skip it when the editor needs the memory;
+        // the stack is then drawn live, which is slower but avoids this extra allocation.
+        if (!hasTransientBitmapBudget(docWidth, docHeight)) return
         try {
             ensureProceduralGradientLayerCaches(docWidth, docHeight)
             val cache = Bitmap.createBitmap(docWidth, docHeight, Bitmap.Config.ARGB_8888)
@@ -5405,21 +5621,41 @@ class MemeCanvasView(context: Context) : View(context) {
     // responding while a large brush is still being applied. Finger-up (and undo/redo) wait for the
     // queue to finish before touching the layer.
     private var strokeExecutor: java.util.concurrent.ExecutorService? = null
+    private val strokeExecutorLock = Any()
+    // Protect the active layer bitmap while background Smudge/Soften stamps mutate it.
+    // The view compositor takes the read lock; worker pixel operations take the write lock.
+    private val layerPixelLock = java.util.concurrent.locks.ReentrantReadWriteLock()
     private val pendingStrokeTasks = java.util.concurrent.atomic.AtomicInteger(0)
 
-    private fun runStrokeTask(task: () -> Unit) {
-        val executor = strokeExecutor ?: java.util.concurrent.Executors.newSingleThreadExecutor { r ->
+    private fun getStrokeExecutor(): java.util.concurrent.ExecutorService = synchronized(strokeExecutorLock) {
+        strokeExecutor ?: java.util.concurrent.Executors.newSingleThreadExecutor { r ->
             Thread(r, "ava-stroke").apply { isDaemon = true }
         }.also { strokeExecutor = it }
+    }
+
+    private fun runStrokeTask(task: () -> Unit) {
+        val executor = getStrokeExecutor()
         pendingStrokeTasks.incrementAndGet()
         try {
             executor.execute {
-                try { task() } catch (t: Throwable) { android.util.Log.w("AvaStroke", "stroke step failed", t) }
-                finally { pendingStrokeTasks.decrementAndGet(); postInvalidate() }
+                val writeLock = layerPixelLock.writeLock()
+                writeLock.lock()
+                try {
+                    task()
+                } catch (t: Throwable) {
+                    android.util.Log.e("AvaStroke", "stroke step failed", t)
+                } finally {
+                    writeLock.unlock()
+                    pendingStrokeTasks.decrementAndGet()
+                    postInvalidate()
+                }
             }
         } catch (e: java.util.concurrent.RejectedExecutionException) {
             pendingStrokeTasks.decrementAndGet()
-            task()
+            // Never fall back to doing pixel work on the UI thread. Rejection means the
+            // worker is no longer accepting work; running this task inline could freeze
+            // the editor or race a document reset. Keep the failure visible in Logcat.
+            android.util.Log.e("AvaStroke", "stroke worker rejected a pixel task", e)
         }
     }
 
@@ -5440,23 +5676,54 @@ class MemeCanvasView(context: Context) : View(context) {
     /** Applies a point that was coalesced but never picked up. Call only after the worker is drained. */
     private fun flushPendingStrokeMove() {
         val m = pendingStrokeMove.getAndSet(null) ?: return
-        try { stroker?.dragTo(m[0], m[1], m[2], m[3]) } catch (t: Throwable) { android.util.Log.w("AvaStroke", "flush failed", t) }
+        val writeLock = layerPixelLock.writeLock()
+        writeLock.lock()
+        try { stroker?.dragTo(m[0], m[1], m[2], m[3]) }
+        catch (t: Throwable) { android.util.Log.e("AvaStroke", "flush failed", t) }
+        finally { writeLock.unlock() }
     }
 
     private fun drainStrokeWorker() {
         val executor = strokeExecutor ?: return
-        if (pendingStrokeTasks.get() == 0) return
-        try { executor.submit(Runnable { }).get() } catch (e: Exception) { /* nothing left to wait for */ }
+        try {
+            // The barrier runs after every queued stamp. It also consumes the newest
+            // coalesced pointer sample, which may be waiting without its own queued task
+            // when the two-task limit was reached. This keeps save/reset/undo boundaries
+            // from silently omitting the tail of a Smudge/Soften stroke.
+            executor.submit {
+                val writeLock = layerPixelLock.writeLock()
+                writeLock.lock()
+                try {
+                    pendingStrokeMove.getAndSet(null)?.let { move ->
+                        stroker?.dragTo(move[0], move[1], move[2], move[3])
+                    }
+                } finally {
+                    writeLock.unlock()
+                }
+            }.get()
+        } catch (e: InterruptedException) {
+            Thread.currentThread().interrupt()
+            android.util.Log.w("AvaStroke", "interrupted while waiting for stroke worker", e)
+        } catch (e: java.util.concurrent.ExecutionException) {
+            android.util.Log.e("AvaStroke", "stroke worker drain failed", e.cause ?: e)
+        } catch (e: java.util.concurrent.RejectedExecutionException) {
+            android.util.Log.e("AvaStroke", "stroke worker rejected drain barrier", e)
+        }
     }
 
     private fun beginStrokeStackCache(docWidth: Int, docHeight: Int) {
         releaseStrokeStackCache()
-        if (docWidth <= 0 || docHeight <= 0) return
+        // Brush stack cache is only a speed optimization. If there is not enough heap
+        // headroom, onDraw() already has a correct uncached rendering fallback.
+        if (!hasTransientBitmapBudget(docWidth, docHeight)) return
         try {
             val cache = Bitmap.createBitmap(docWidth, docHeight, Bitmap.Config.ARGB_8888)
             drawLayerStack(Canvas(cache), docWidth, docHeight)
             strokeStackCache = cache
-        } catch (oom: OutOfMemoryError) { strokeStackCache = null }
+        } catch (oom: OutOfMemoryError) {
+            strokeStackCache = null
+            android.util.Log.w("AvaMemory", "Skipping brush stack preview cache after allocation failure", oom)
+        }
     }
 
     private fun disposeLayerSnapshot(snapshot: LayerStackSnapshot) {
@@ -5664,7 +5931,8 @@ class MemeCanvasView(context: Context) : View(context) {
                     base.visible = true; hints.visible = false
                     invalidate(); onResult(AutoFillResult(AutoFillStatus.OK, filled, skipped))
                 }
-            } catch (_: Throwable) {
+            } catch (error: Throwable) {
+                AvaDiagnostics.record("MemeCanvasView", "Canvas operation failed; using existing fallback", error)
                 resultBitmap?.takeUnless { it.isRecycled }?.recycle()
                 main.post { autoFillBusy = false; onResult(AutoFillResult(AutoFillStatus.FAILED)) }
             }
@@ -5762,7 +6030,7 @@ class MemeCanvasView(context: Context) : View(context) {
         val replacement = PaintLayer(old.name,rendered,old.visible,old.locked,old.opacity,alphaLocked=old.alphaLocked,referenceLayer=old.referenceLayer)
         replacement.blendMode=old.blendMode; replacement.clipToBelow=old.clipToBelow
         val tree=layerTreeModel
-        if(tree!=null){ val leaf=findTreeLeaf(tree.roots,old); val parent=leaf?.let(tree::findParent); val at=parent?.indexOf(leaf) ?: -1; if(at>=0) parent!![at]=LayerLeaf(replacement) }
+        if(tree!=null){ val leaf=findTreeLeaf(tree.roots,old); val parent=leaf?.let(tree::findParent); val at=parent?.indexOf(leaf) ?: -1; if(at>=0) parent?.set(at, LayerLeaf(replacement)) }
         layers[activeLayerIndex]=replacement
         if (artwork === oldBitmap) artwork = rendered
         invalidate(); return true
@@ -6193,6 +6461,9 @@ class MemeCanvasView(context: Context) : View(context) {
     }
     fun loadEditableProject(file: File): Boolean {
         val loaded = AvaProjectIO.load(file) ?: return false
+        // The decoded project is independent; now finish any writes to the old document
+        // before its bitmaps are recycled and replaced.
+        drainStrokeWorker()
         // Same reset createNewCanvas does: stale stroke caches / viewport made reopened projects look blank and crash on first touch.
         releaseStrokeBackup(); releaseStrokeStackCache()
         // Drop anything left from an interrupted gesture / previous document before swapping bitmaps.
@@ -6377,7 +6648,7 @@ class MemeCanvasView(context: Context) : View(context) {
             c.drawBitmap(rendered, null, RectF((size-w)/2f, (size-h)/2f, (size+w)/2f, (size+h)/2f), Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
             rendered.recycle()
             thumb
-        } catch (_: Throwable) { null }
+        } catch (error: Throwable) { AvaDiagnostics.record("MemeCanvasView", "Canvas snapshot operation failed", error); null }
     }
 
     fun layerThumbnail(index: Int, size: Int = 96): Bitmap? {
@@ -6452,7 +6723,7 @@ class MemeCanvasView(context: Context) : View(context) {
             invalidateAllCanvasTiles()
             invalidate()
             true
-        } catch (_: Throwable) { false }
+        } catch (error: Throwable) { AvaDiagnostics.record("MemeCanvasView", "Canvas operation could not complete", error); false }
     }
 
     /** True when "Rasterize" has something to do: photo/text/transformed layers, not a plain paint layer. */
@@ -6584,7 +6855,8 @@ class MemeCanvasView(context: Context) : View(context) {
             }
             invalidate()
             true
-        } catch (_: Throwable) {
+        } catch (error: Throwable) {
+                AvaDiagnostics.record("MemeCanvasView", "Canvas operation failed; using existing fallback", error)
             false
         }
     }

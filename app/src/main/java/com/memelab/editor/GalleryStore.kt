@@ -35,6 +35,7 @@ class GalleryStore(context: Context) {
     private val backupFile = File(dir, "index.json.bak")
 
     fun projectFile(id: String) = File(dir, "$id.ava")
+    fun projectBackupFile(id: String) = File(dir, "$id.ava.bak")
     fun thumbFile(id: String) = File(dir, "$id.png")
 
     @Synchronized fun list(): List<Entry> = readAll().sortedByDescending { it.modified }
@@ -63,9 +64,11 @@ class GalleryStore(context: Context) {
         val now = System.currentTimeMillis()
         val copy = source.copy(id = newId(), name = uniqueName("${source.name} copy", all), created = now, modified = now)
         try {
-            if (projectFile(source.id).exists()) projectFile(source.id).copyTo(projectFile(copy.id), overwrite = true)
+            val sourceProject = projectFile(source.id).takeIf { it.exists() } ?: projectBackupFile(source.id).takeIf { it.exists() }
+            if (sourceProject != null) sourceProject.copyTo(projectFile(copy.id), overwrite = true)
             if (thumbFile(source.id).exists()) thumbFile(source.id).copyTo(thumbFile(copy.id), overwrite = true)
-        } catch (_: Exception) {
+        } catch (error: Exception) {
+            AvaDiagnostics.record("GalleryStore", "Gallery storage operation failed", error)
             projectFile(copy.id).delete(); thumbFile(copy.id).delete()
             return null
         }
@@ -79,6 +82,9 @@ class GalleryStore(context: Context) {
         ids.forEach { id ->
             projectFile(id).delete()
             File(dir, "$id.ava.tmp").delete()
+            File(dir, "$id.ava.tmp.writing").delete()
+            projectBackupFile(id).delete()
+            File(dir, "$id.ava.bak.tmp").delete()
             thumbFile(id).delete()
             File(appContext.filesDir, "selection-session-$id.png").delete()
             File(appContext.filesDir, "gallery_recovery/$id").deleteRecursively()
@@ -109,13 +115,14 @@ class GalleryStore(context: Context) {
         val tmp = File(dir, "$id.png.tmp")
         try {
             tmp.outputStream().use { small.compress(Bitmap.CompressFormat.PNG, 100, it) }
-            if (tmp.length() > 0L) {
-                thumbFile(id).delete()
-                tmp.renameTo(thumbFile(id))
+            if (tmp.length() > 0L && AtomicProjectFile.sync(tmp)) {
+                AtomicProjectFile.replace(tmp, thumbFile(id))
             }
-        } catch (_: Exception) {
+        } catch (error: Exception) {
+            AvaDiagnostics.record("GalleryStore", "Gallery storage operation failed", error)
             tmp.delete()
         } finally {
+            tmp.delete()
             if (small !== source) small.recycle()
         }
     }
@@ -137,7 +144,7 @@ class GalleryStore(context: Context) {
             }
             out
         }
-    } catch (_: Exception) { null }
+    } catch (error: Exception) { AvaDiagnostics.record("GalleryStore", "Gallery metadata read failed", error); null }
 
     /** Reads the real canvas size from the first layer PNG inside an .ava file (no pixels are decoded). */
     private fun projectSize(file: File): Pair<Int, Int>? = try {
@@ -153,16 +160,15 @@ class GalleryStore(context: Context) {
             }
             result
         }
-    } catch (_: Throwable) { null }
+    } catch (error: Throwable) { AvaDiagnostics.record("GalleryStore", "Gallery thumbnail or project read failed", error); null }
 
     private fun readAll(): List<Entry> {
         // Main index first, then the backup written before every update.
         val parsed = (parseIndex(indexFile) ?: parseIndex(backupFile) ?: emptyList()).toMutableList()
         // Project files that lost their index row are shown instead of vanishing.
-        val known = parsed.map { it.id }.toSet()
-        dir.listFiles { f -> f.isFile && f.name.endsWith(".ava") }?.forEach { f ->
-            val id = f.name.removeSuffix(".ava")
-            if (id !in known) {
+        dir.listFiles { f -> f.isFile && (f.name.endsWith(".ava") || f.name.endsWith(".ava.bak")) }?.forEach { f ->
+            val id = f.name.removeSuffix(".ava.bak").removeSuffix(".ava")
+            if (id !in parsed.map { it.id }.toSet()) {
                 val size = projectSize(f)
                 parsed.add(Entry(id, uniqueName("Recovered", parsed), f.lastModified(), f.lastModified(), size?.first ?: 1080, size?.second ?: 1920, -1))
             }
@@ -177,13 +183,24 @@ class GalleryStore(context: Context) {
                 .put("w", it.width).put("h", it.height).put("bg", it.background))
         }
         val tmp = File(dir, "index.json.tmp")
-        tmp.writeText(rows.toString())
-        // Keep the last good index so a crash/kill mid-write can never turn every artwork into "Recovered".
-        if (indexFile.exists() && indexFile.length() > 0L) runCatching { indexFile.copyTo(backupFile, overwrite = true) }
-        // renameTo over an existing file is atomic on Android; never delete the index first.
-        if (!tmp.renameTo(indexFile)) {
-            indexFile.delete()
-            if (!tmp.renameTo(indexFile)) runCatching { tmp.copyTo(indexFile, overwrite = true); tmp.delete() }
+        try {
+            java.io.FileOutputStream(tmp).use { out ->
+                out.write(rows.toString().toByteArray(Charsets.UTF_8))
+                out.fd.sync()
+            }
+            // Preserve the last good index through its own temp file before publishing the new one.
+            if (indexFile.exists() && indexFile.length() > 0L) {
+                val backupTemp = File(dir, "index.json.bak.tmp")
+                runCatching {
+                    indexFile.copyTo(backupTemp, overwrite = true)
+                    AtomicProjectFile.sync(backupTemp)
+                    AtomicProjectFile.replace(backupTemp, backupFile)
+                }
+            }
+            if (!AtomicProjectFile.replace(tmp, indexFile)) tmp.delete()
+        } catch (error: Exception) {
+            AvaDiagnostics.record("GalleryStore", "Gallery storage operation failed", error)
+            tmp.delete()
         }
     }
 

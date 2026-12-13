@@ -364,7 +364,12 @@ object LayerTreeRenderer {
 
     // renderCachedRegion() is synchronized, so these scratch objects are safely
     // reused across frames instead of allocating Paint/Rect/Canvas objects per tile.
-    private val tileCompositePaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    // No anti-aliasing: with a fractional zoom the feathered tile edges let the paper show through as thin
+    // horizontal / vertical hairlines every 256 document pixels. Tiles instead overlap by a sub-pixel (see below).
+    private val tileCompositePaint = Paint()
+    private val tileSeamDestination = android.graphics.RectF()
+    private val tileSeamMatrix = android.graphics.Matrix()
+    private val tileSeamValues = FloatArray(9)
     private val tileSourceRect = android.graphics.Rect()
     private val tileDestinationRect = android.graphics.Rect()
     private val tileRasterCanvas = Canvas()
@@ -638,14 +643,19 @@ object LayerTreeRenderer {
                     // destination rectangle mapping and lets the renderer use the
                     // simplest bitmap-composite path. Keep the rectangle overload
                     // for edge tiles and partially visible tiles.
-                    if (srcLeft == tileLeft && srcTop == tileTop &&
-                        srcRight == tileLeft + tileWidth && srcBottom == tileTop + tileHeight) {
-                        target.drawBitmap(tile,
-                            (tileLeft - documentLeft).toFloat(),
-                            (tileTop - documentTop).toFloat(), tileCompositePaint)
-                    } else {
-                        target.drawBitmap(tile, tileSourceRect, tileDestinationRect, tileCompositePaint)
-                    }
+                    // Seam fix: grow each tile by ~0.6 screen pixel to the right/bottom so the next tile overlaps the
+                    // fractional edge pixel (the region clip keeps it inside the viewport). Opaque pixels are unchanged.
+                    @Suppress("DEPRECATION")
+                    target.getMatrix(tileSeamMatrix)
+                    tileSeamMatrix.getValues(tileSeamValues)
+                    val zoom = kotlin.math.hypot(tileSeamValues[android.graphics.Matrix.MSCALE_X].toDouble(),
+                        tileSeamValues[android.graphics.Matrix.MSKEW_Y].toDouble()).toFloat().coerceAtLeast(0.0001f)
+                    val overlap = (0.6f / zoom).coerceIn(0.05f, 1f)
+                    tileSeamDestination.set(
+                        (srcLeft - documentLeft).toFloat(), (srcTop - documentTop).toFloat(),
+                        (srcRight - documentLeft).toFloat() + if (srcRight < right) overlap else 0f,
+                        (srcBottom - documentTop).toFloat() + if (srcBottom < bottom) overlap else 0f)
+                    target.drawBitmap(tile, tileSourceRect, tileSeamDestination, tileCompositePaint)
                     if (profileDetails) tileCompositeNanos += System.nanoTime() - compositeStart
                     tileX++
                 }

@@ -34,3 +34,14 @@ Update 4 — contextual ruler settings and selection behavior
 - Settings are contextual: the selected ruler type shows only its own settings; OFF hides the contextual section and the canvas guide.
 - Ruler panel surfaces now use translucent gray layers so the canvas guide remains visible underneath, matching the supplied references more closely.
 - Validation performed: source inspection and ZIP integrity checks. Android Gradle compilation/device testing was not available in this environment.
+
+Update 5 - ruler panel rebuilt to the ibis reference (replaces Update 4's contextual panel)
+- The Ruler row and the Symmetry Ruler row are now independent, as in ibis: each has its own OFF (blue when selected). OFF removes that row's guides
+  from the canvas and collapses its settings box so the panel returns to its default size.
+- Symmetry row = Mirror (Phase), Kaleidoscope (Division 2-80 default 36, Phase), Rotation (Division, Phase), Array (Division X/Y, Initial Position),
+  Perspective Array (Division X/Y/Z, Phase, three Initial Position presets). Each shows its own caption ("Kaleidoscope Ruler" ...).
+- Phase rotates the guide by that percentage of one division; Mirror/Kaleidoscope/Rotation copies follow it. Kaleidoscope mirrors every second sector.
+- Array: grid with eight resize handles + centre handle; Initial Position opens a cell picker, the chosen cell is outlined and every other cell gets a copy.
+- Metrics measured from the screenshots: 277dp panel, 30dp titles, 33dp black icon bars (OFF left, icons right at 33.5dp), bars lose their bottom
+  corners while a menu/settings box is attached, 56.5dp slider blocks drawn in one view (RulerSlider), 56dp Initial Position row, translucent layers.
+- Ruler menu (Add / Select / Delete) unchanged. Not compiled or device-tested here.

@@ -261,10 +261,10 @@ class IbisFilterPanel(
         if (missing.isEmpty()) return
         worker.execute {
             if (closed) return@execute
-            val small = try { smallBase(src) } catch (t: Throwable) { null } ?: return@execute
+            val small = try { smallBase(src) } catch (t: Throwable) { AvaDiagnostics.record("IbisFilter", "Could not prepare filter preview", t); null } ?: return@execute
             missing.forEach { def ->
                 if (closed) return@forEach
-                val out = try { run(small, def, defaults(def)) } catch (t: Throwable) { null } ?: return@forEach
+                val out = try { run(small, def, defaults(def)) } catch (t: Throwable) { AvaDiagnostics.record("IbisFilter", "Filter thumbnail render failed", t); null } ?: return@forEach
                 ui.post {
                     if (closed) { out.recycle(); return@post }
                     thumbs[def.id] = out
@@ -411,8 +411,8 @@ class IbisFilterPanel(
                     } else {
                         out = run(src, def, v, sizeFactor(src), stale)
                     }
-                    pixels = out!!.let { b -> IntArray(b.width * b.height).also { b.getPixels(it, 0, b.width, 0, 0, b.width, b.height) } }
-                } catch (t: Throwable) { out?.recycle(); out = null; pixels = null }
+                    pixels = out?.let { b -> IntArray(b.width * b.height).also { b.getPixels(it, 0, b.width, 0, 0, b.width, b.height) } }
+                } catch (t: Throwable) { AvaDiagnostics.record("IbisFilter", "Filter preview pixel extraction failed", t); out?.recycle(); out = null; pixels = null }
                 val result = out; val px = pixels
                 ui.post {
                     if (result == null || px == null) { if (!stale()) busy.visibility = View.GONE; return@post }
@@ -460,7 +460,7 @@ class IbisFilterPanel(
             val src = source
             if (src == null) { finish(null); return }
             worker.execute {
-                val out = try { run(src, def, v, sizeFactor(src)) } catch (t: Throwable) { null }
+                val out = try { run(src, def, v, sizeFactor(src)) } catch (t: Throwable) { AvaDiagnostics.record("IbisFilter", "Filter render failed", t); null }
                 ui.post { finish(out); out?.recycle() }
             }
         }

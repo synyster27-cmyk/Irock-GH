@@ -133,19 +133,8 @@ class EditorViewModel(initial: EditorUiState = EditorUiState()) : ViewModel() {
     fun setTool(tool: String) { update { it.copy(activeTool = tool, openPopover = null) } }
     fun setColor(color: Color) { update { it.copy(previousColor = it.activeColor, activeColor = color, recentColors = (listOf(color) + it.recentColors.filterNot { old -> old == color }).take(12), hasUnsavedChanges = true) } }
     fun savePaletteColor() { update { if (it.activeColor in it.paletteColors) it else it.copy(paletteColors = it.paletteColors + it.activeColor) } }
-    fun addLayer() { update { val item = LayerItem("layer-${System.nanoTime()}", "Layer ${it.layers.size + 1}"); val index = it.layers.indexOfFirst { l -> l.id == it.activeLayerId }.coerceAtLeast(0); val next = it.layers.toMutableList().apply { add(index + 1, item) }; it.copy(layers = next, activeLayerId = item.id, hasUnsavedChanges = true) } }
-    fun deleteLayer() { update { if (it.layers.size <= 1) it else { val idx = it.layers.indexOfFirst { l -> l.id == it.activeLayerId }.coerceAtLeast(0); val next = it.layers.toMutableList().apply { removeAt(idx) }; it.copy(layers = next, activeLayerId = next[(idx - 1).coerceAtLeast(0)].id, hasUnsavedChanges = true) } } }
-    fun duplicateLayer() { update { val src = it.layers.firstOrNull { l -> l.id == it.activeLayerId } ?: return@update it; val copy = src.copy(id = "layer-${System.nanoTime()}", name = "${src.name} Copy"); val idx = it.layers.indexOf(src); val next = it.layers.toMutableList().apply { add(idx + 1, copy) }; it.copy(layers = next, activeLayerId = copy.id, hasUnsavedChanges = true) } }
-    fun updateActiveLayer(transform: (LayerItem) -> LayerItem) { update { it.copy(layers = it.layers.map { layer -> if (layer.id == it.activeLayerId) transform(layer) else layer }, hasUnsavedChanges = true) } }
-    fun setActiveLayerOpacity(value: Float) = updateActiveLayer { it.copy(opacity = value.coerceIn(0f, 1f)) }
-    fun setActiveLayerBlendMode(value: String) = updateActiveLayer { it.copy(blendMode = value) }
-    fun toggleActiveLayerAlphaLock() = updateActiveLayer { it.copy(alphaLocked = !it.alphaLocked) }
-    fun toggleLayerVisibility(id: String) { update { it.copy(layers = it.layers.map { l -> if (l.id == id) l.copy(visible = !l.visible) else l }) } }
-    fun toggleVisibility(id: String) = toggleLayerVisibility(id)
-    fun clearActiveLayer() { update { it.copy(hasUnsavedChanges = true) } }
-    fun mergeDownLayer() { update { val index = it.layers.indexOfFirst { l -> l.id == it.activeLayerId }; if (index <= 0) it else { val next = it.layers.toMutableList().apply { removeAt(index) }; it.copy(layers = next, activeLayerId = next[index - 1].id, hasUnsavedChanges = true) } } }
-    fun moveLayer(id: String, delta: Int) { update { val list = it.layers.toMutableList(); val from = list.indexOfFirst { l -> l.id == id }; val to = (from + delta).coerceIn(0, list.lastIndex); if (from >= 0) { val item = list.removeAt(from); list.add(to, item) }; it.copy(layers = list) } }
-    fun selectLayer(id: String) { update { it.copy(activeLayerId = id) } }
+    // Layer/document mutations intentionally go through EditorShellCallbacks into MemeCanvasView.
+    // EditorViewModel keeps only the Compose-facing projection published by CanvasEditorBridge.
 
     /** Updates the live item/material rotation; angles are normalized to [-180, 180]. */
     fun updateTransformRotation(degrees: Float, isActive: Boolean = true): Float {
@@ -1632,7 +1621,7 @@ private val CanvasPresets = listOf(
                     Box(Modifier.weight(1f).clip(RoundedCornerShape(if (matte) theme.shapes.control else 12.dp)).background(tile).clickable { onDismiss() }.padding(vertical = if (matte) 16.dp else 13.dp).then(if (matte) Modifier.heightIn(min = 48.dp) else Modifier), contentAlignment = Alignment.Center) {
                         Text("Cancel", color = AppUiThemePalette.textPrimary, fontWeight = FontWeight.SemiBold)
                     }
-                    Box(Modifier.weight(1.35f).clip(RoundedCornerShape(if (matte) theme.shapes.control else 12.dp)).background(if (valid) accent else Color(0xFF777777)).clickable(enabled = valid) { onCreate(wi!!, hi!!, background) }.padding(vertical = if (matte) 16.dp else 13.dp).then(if (matte) Modifier.heightIn(min = 48.dp) else Modifier), contentAlignment = Alignment.Center) {
+                    Box(Modifier.weight(1.35f).clip(RoundedCornerShape(if (matte) theme.shapes.control else 12.dp)).background(if (valid) accent else Color(0xFF777777)).clickable(enabled = valid) { wi?.let { width -> hi?.let { height -> onCreate(width, height, background) } } }.padding(vertical = if (matte) 16.dp else 13.dp).then(if (matte) Modifier.heightIn(min = 48.dp) else Modifier), contentAlignment = Alignment.Center) {
                         Text("Create Canvas", color = theme.colors.textPrimary, fontWeight = FontWeight.Bold)
                     }
                 }

@@ -65,7 +65,11 @@ object AvaProjectIO {
 
     private fun saveInternal(file: File, layers: List<CanvasElement>, activeIndex: Int, tree: LayerTree?, toolSettings: JSONObject?, vectorDocument: VectorDocument?): Boolean = try {
         file.parentFile?.mkdirs()
-        ZipOutputStream(FileOutputStream(file)).use { zip ->
+        val temp = File(file.parentFile, file.name + ".writing")
+        temp.delete()
+        val output = FileOutputStream(temp)
+        val zip = ZipOutputStream(output)
+        try {
             val meta = JSONObject().put("format", "AVA_PROJECT").put("version", 2).put("active", activeIndex)
             val rows = JSONArray()
             layers.forEachIndexed { i, layer ->
@@ -123,8 +127,72 @@ object AvaProjectIO {
                 meta.put("layerTree", encode(tree.roots))
             }
             zip.putNextEntry(ZipEntry("project.json")); zip.write(meta.toString().toByteArray(Charsets.UTF_8)); zip.closeEntry()
-        }; true
-    } catch (_: Throwable) { false }
+        } catch (error: Throwable) {
+            runCatching { zip.close() }
+            throw error
+        }
+        try {
+            zip.finish()
+            zip.flush()
+            output.fd.sync()
+        } finally {
+            runCatching { zip.close() }
+        }
+        if (!temp.exists() || temp.length() <= 0L) { temp.delete(); false }
+        else if (AtomicProjectFile.replace(temp, file)) true
+        else { temp.delete(); false }
+    } catch (error: Throwable) {
+            AvaDiagnostics.record("AvaProjectIO", "Project operation failed; preserving fallback behavior", error)
+        runCatching { File(file.parentFile, file.name + ".writing").delete() }
+        false
+    }
+
+    /** Lightweight integrity check used before rotating the Gallery's last-known-good backup. */
+    fun isValidProjectFile(file: File): Boolean = try {
+        if (!file.isFile || file.length() !in 1..(512L * 1024L * 1024L)) return false
+        java.util.zip.ZipFile(file).use { archive ->
+            val names = HashSet<String>()
+            var count = 0
+            var total = 0L
+            val buffer = ByteArray(32 * 1024)
+            val entries = archive.entries()
+            while (entries.hasMoreElements()) {
+                val entry = entries.nextElement()
+                count++
+                if (count > 512) return false
+                names.add(entry.name)
+                if (!entry.isDirectory) archive.getInputStream(entry).use { input ->
+                    while (true) {
+                        val n = input.read(buffer)
+                        if (n < 0) break
+                        total += n
+                        if (total > 512L * 1024L * 1024L) return false
+                    }
+                }
+            }
+            val metaEntry = archive.getEntry("project.json") ?: return false
+            val meta = JSONObject(archive.getInputStream(metaEntry).bufferedReader(Charsets.UTF_8).use { it.readText() })
+            if (meta.optString("format") != "AVA_PROJECT" || meta.optInt("version", 1) !in 1..2) return false
+            val rows = meta.optJSONArray("layers") ?: return false
+            if (rows.length() == 0) return false
+            for (i in 0 until rows.length()) {
+                val row = rows.optJSONObject(i) ?: return false
+                if (!names.contains(row.optString("image"))) return false
+            }
+            fun masksValid(nodes: org.json.JSONArray): Boolean {
+                for (i in 0 until nodes.length()) {
+                    val node = nodes.optJSONObject(i) ?: continue
+                    val mask = node.optString("mask")
+                    if (mask.isNotBlank() && !names.contains(mask)) return false
+                    val children = node.optJSONArray("children")
+                    if (children != null && !masksValid(children)) return false
+                }
+                return true
+            }
+            val tree = meta.optJSONArray("layerTree")
+            tree == null || masksValid(tree)
+        }
+    } catch (error: Throwable) { AvaDiagnostics.record("AvaProjectIO", "Project validation failed", error); false }
 
     data class Loaded(val layers: MutableList<CanvasElement>, val activeIndex: Int, val tree: LayerTree? = null, val toolSettings: JSONObject? = null, val vectorDocument: VectorDocument? = null)
     /**
@@ -139,9 +207,10 @@ object AvaProjectIO {
             val loaded = loadInternal(file, owned)
             success = loaded != null
             return loaded
-        } catch (_: Exception) {
+        } catch (error: Exception) {
+            AvaDiagnostics.record("AvaProjectIO", "Project read/write operation failed", error)
             return null
-        } catch (_: OutOfMemoryError) {
+        } catch (error: OutOfMemoryError) { AvaDiagnostics.record("AvaProjectIO", "Insufficient memory during project operation", error)
             return null
         } finally {
             if (!success) owned.forEach { if (!it.isRecycled) it.recycle() }

@@ -24,7 +24,7 @@ class SelectionAreaPopover(
         fun changeSelectionMode(mode: String)
         fun clearLayer()
         fun selectOpacity()
-        fun colorRange()
+        fun colorRange(tolerancePct: Int)
     }
 
     private val panel = 0xE85B5B5B.toInt()
@@ -65,7 +65,7 @@ class SelectionAreaPopover(
         )
         val second = row(
             item("α", "Select Opacity", false) { actions.selectOpacity(); refresh() },
-            item("▧", "Color Range", false) { actions.colorRange() },
+            item("▧", "Color Range", false) { showColorRangeDialog() },
             item("□", "Expand /\nContract", true) { showExpandContract() }
         )
         grid.addView(first); grid.addView(second)
@@ -132,6 +132,85 @@ class SelectionAreaPopover(
             label.setTextColor(if (ok) Color.WHITE else disabled)
             label.parent?.let { parent -> (parent as? View)?.let { cell -> cell.isEnabled = ok; cell.alpha = if (ok) 1f else .38f } }
         }
+    }
+
+
+    /** Opens the existing canvas color-sampling workflow with an explicit range control. */
+    private fun showColorRangeDialog() {
+        val dialog = android.app.Dialog(context)
+        val content = LinearLayout(context).apply {
+            orientation = VERTICAL
+            setPadding(dp(18), dp(14), dp(18), dp(12))
+            background = GradientDrawable().apply {
+                setColor(0xFF424242.toInt())
+                cornerRadius = dp(14).toFloat()
+                setStroke(dp(1), 0xFF777777.toInt())
+            }
+        }
+        val title = TextView(context).apply {
+            text = "Color Range"
+            textSize = 17f
+            setTextColor(Color.WHITE)
+        }
+        val explanation = TextView(context).apply {
+            text = "Choose how broadly colors should match. Then tap a color on the canvas to create the selection."
+            textSize = 12f
+            setTextColor(0xFFD5D5D5.toInt())
+            setPadding(0, dp(8), 0, dp(8))
+        }
+        val value = TextView(context).apply {
+            text = "Fuzziness: ${state.colorRangeTolerancePct}%"
+            textSize = 13f
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val seek = SeekBar(context).apply {
+            max = 100
+            progress = state.colorRangeTolerancePct
+            Studio.styleSeekBar(this)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(bar: SeekBar?, progress: Int, fromUser: Boolean) {
+                    state.colorRangeTolerancePct = progress
+                    value.text = "Fuzziness: $progress%"
+                }
+                override fun onStartTrackingTouch(bar: SeekBar?) = Unit
+                override fun onStopTrackingTouch(bar: SeekBar?) = Unit
+            })
+        }
+        val buttons = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.END
+            setPadding(0, dp(10), 0, 0)
+        }
+        val cancel = TextView(context).apply {
+            text = "Cancel"
+            textSize = 14f
+            setTextColor(0xFFD5D5D5.toInt())
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            setOnClickListener { dialog.dismiss() }
+        }
+        val sample = TextView(context).apply {
+            text = "Sample on Canvas"
+            textSize = 14f
+            setTextColor(0xFF8FC7FF.toInt())
+            setPadding(dp(12), dp(10), dp(4), dp(10))
+            setOnClickListener {
+                actions.colorRange(seek.progress)
+                dialog.dismiss()
+            }
+        }
+        buttons.addView(cancel)
+        buttons.addView(sample)
+        content.addView(title)
+        content.addView(explanation)
+        content.addView(value)
+        content.addView(seek)
+        content.addView(buttons)
+        AppUiNativeTheme.apply(content)
+        dialog.setContentView(content)
+        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+        dialog.show()
+        dialog.window?.setLayout(dp(300), -2)
     }
 
     private fun showExpandContract() {

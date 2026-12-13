@@ -9,9 +9,11 @@ import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewOutlineProvider
 import android.widget.LinearLayout
+import kotlin.math.abs
 import android.widget.TextView
 
 /**
@@ -37,15 +39,16 @@ class RulerToolPopover(
     private lateinit var symmetryColorSwatch: View
     private val caret: View
     private lateinit var rulerMenu: LinearLayout
-    private lateinit var contextualPanel: LinearLayout
-    private val positionButtons = mutableListOf<PositionGlyph>()
+    private val symmetryPanels = linkedMapOf<String, LinearLayout>()
+    private val bars = linkedMapOf<String, LinearLayout>()
+    private val whole = { v: Float -> v.toInt().toString() }
+    private val percent = { v: Float -> String.format(java.util.Locale.US, "%.1f%%", v) }
     private var menuType: String? = null
-    private var contextualType: String? = null
     private val headerBlock: LinearLayout
     private val lowerBlock: LinearLayout
 
-    private val headerColor = 0xC8646464.toInt()
-    private val lowerColor = 0xC87D7D7D.toInt()
+    private val headerColor = 0xC8666666.toInt()
+    private val lowerColor = 0xC8808080.toInt()
     private val boxColor = 0xC85A5A5A.toInt()
     private val selectedBlue = 0xFF5C8DE6.toInt()
 
@@ -62,7 +65,6 @@ class RulerToolPopover(
 
         val panel = LinearLayout(context).apply {
             orientation = VERTICAL
-            background = GradientDrawable().apply { setColor(lowerColor); cornerRadius = dp(16).toFloat() }
             outlineProvider = object : ViewOutlineProvider() {
                 override fun getOutline(v: View, outline: android.graphics.Outline) {
                     outline.setRoundRect(0, 0, v.width, v.height, dp(16).toFloat())
@@ -76,12 +78,13 @@ class RulerToolPopover(
         headerBlock = LinearLayout(context).apply {
             orientation = VERTICAL
             setBackgroundColor(headerColor)
-            setPadding(dp(7), dp(8), dp(7), dp(6))
+            setPadding(dp(7), dp(3), dp(7), dp(6))
         }
         panel.addView(headerBlock, LayoutParams(-1, -2))
         headerBlock.addView(title("Ruler"))
         headerBlock.addView(
             iconBar(
+                "ruler",
                 listOf("OFF", "Straight", "Circular", "Elliptical", "Radial"),
                 rulerGlyphs
             ) { pickRuler(it) }
@@ -99,18 +102,20 @@ class RulerToolPopover(
 
         lowerBlock = LinearLayout(context).apply {
             orientation = VERTICAL
+            setBackgroundColor(lowerColor)
             setPadding(dp(7), dp(0), dp(7), dp(8))
         }
         panel.addView(lowerBlock, LayoutParams(-1, -2))
         lowerBlock.addView(title("Symmetry Ruler"))
         lowerBlock.addView(
             iconBar(
-                listOf("OFF", "Mirror", "Quad", "Kaleidoscope", "Array", "Perspective"),
+                "symmetry",
+                listOf("OFF", "Mirror", "Kaleidoscope", "Rotation", "Array", "Perspective"),
                 symmetryGlyphs
             ) { pickSymmetry(it) }
         )
-        contextualPanel = LinearLayout(context).apply { orientation = VERTICAL; visibility = GONE }
-        lowerBlock.addView(contextualPanel, LayoutParams(-1, -2))
+        buildSymmetryPanels()
+        symmetryPanels.values.forEach { lowerBlock.addView(it, LayoutParams(-1, -2)) }
         lowerBlock.addView(title("Ruler Color"))
 
         val colorBox = LinearLayout(context).apply {
@@ -138,26 +143,37 @@ class RulerToolPopover(
         setTextColor(Color.WHITE)
         gravity = Gravity.CENTER_VERTICAL
         setPadding(dp(4), 0, 0, 0)
-        layoutParams = LayoutParams(-1, dp(34))
+        layoutParams = LayoutParams(-1, dp(30))
     }
 
-    private fun iconBar(names: List<String>, target: MutableMap<String, RulerGlyph>, pick: (String) -> Unit): View {
+    private fun barBackground(attached: Boolean) = GradientDrawable().apply {
+        setColor(Color.BLACK)
+        val r = dp(9).toFloat(); val bottom = if (attached) 0f else r
+        cornerRadii = floatArrayOf(r, r, r, r, bottom, bottom, bottom, bottom)
+    }
+
+    private fun iconBar(key: String, names: List<String>, target: MutableMap<String, RulerGlyph>, pick: (String) -> Unit): View {
         val bar = LinearLayout(context).apply {
             orientation = HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            background = GradientDrawable().apply { setColor(Color.BLACK); cornerRadius = dp(9).toFloat() }
-            setPadding(dp(2), 0, dp(2), 0)
+            background = barBackground(false)
         }
+        bars[key] = bar
         names.forEach { name ->
             val glyph = RulerGlyph(context, name, dp) { pick(name) }
             target[name] = glyph
-            val lp = if (name == "OFF") LinearLayout.LayoutParams(0, -1, 1f)
-            else LinearLayout.LayoutParams(dp(33), -1)
-            bar.addView(glyph, lp)
+            if (name == "OFF") {
+                bar.addView(glyph, LinearLayout.LayoutParams(dp(34), -1))
+                bar.addView(View(context), LinearLayout.LayoutParams(0, 1, 1f))   // OFF hugs the left edge, icons the right
+            } else {
+                bar.addView(glyph, LinearLayout.LayoutParams(dp(67) / 2, -1))
+            }
         }
         bar.layoutParams = LayoutParams(-1, dp(33))
         return bar
     }
+
+    private fun attachBar(key: String, attached: Boolean) { bars[key]?.background = barBackground(attached) }
 
     private fun colorRow(label: String, ruler: Boolean): View {
         val row = LinearLayout(context).apply {
@@ -179,91 +195,91 @@ class RulerToolPopover(
         return row
     }
 
-    /** Context-sensitive settings panel matching the selected ibis ruler type. */
-    private fun buildContextualPanel(type: String): LinearLayout {
+    private fun settingsBox(caption: String): LinearLayout {
         val box = LinearLayout(context).apply {
             orientation = VERTICAL
+            visibility = GONE
             background = GradientDrawable().apply {
                 setColor(boxColor)
                 val r = dp(9).toFloat()
                 cornerRadii = floatArrayOf(0f, 0f, 0f, 0f, r, r, r, r)
             }
-            setPadding(dp(8), dp(4), dp(8), dp(8))
-        }
-        val caption = when (type) {
-            "Radial" -> "Rotation Ruler"
-            "Mirror" -> "Mirror Ruler"
-            "Kaleidoscope" -> "Kaleidoscope Ruler"
-            "Array" -> "Array Ruler"
-            "Perspective" -> "Perspective Array Ruler"
-            else -> ""
+            setPadding(0, 0, 0, dp(3))
         }
         box.addView(TextView(context).apply {
-            text = caption; textSize = 17f; setTextColor(0xFFE6E6E6.toInt())
-            setPadding(dp(1), dp(2), 0, dp(2))
-        }, LayoutParams(-1, -2))
-        fun slider(title: String, initial: Float, min: Float, max: Float, step: Float = 1f,
-                   fmt: (Float) -> String = { it.toInt().toString() }, apply: (Float) -> Unit) {
-            box.addView(IbisSliderControl(context, title, initial, min, max, step, fmt, false,
-                onChange = { v, _ -> apply(v); changed() }), LayoutParams(-1, -2).apply { topMargin = dp(2) })
-        }
-        val percent: (Float) -> String = { v -> String.format(java.util.Locale.US, "%.1f%%", v) }
-        when (type) {
-            "Radial" -> {
-                slider("Division", state.radialDivision.toFloat(), 2f, 120f) { state.radialDivision = it.toInt() }
-                slider("Phase", state.radialPhase, -100f, 300f, 1f, percent) { state.radialPhase = it }
-            }
-            "Mirror" -> slider("Phase", state.mirrorPhase, -180f, 180f, 1f, percent) { state.mirrorPhase = it }
-            "Kaleidoscope" -> {
-                slider("Division", state.kaleidoscopeDivisions.toFloat(), 2f, 120f) { state.kaleidoscopeDivisions = it.toInt() }
-                slider("Phase", state.kaleidoscopePhase, -180f, 180f, 1f, percent) { state.kaleidoscopePhase = it }
-            }
-            "Array" -> {
-                slider("Division X", state.arrayDivisions.toFloat(), 1f, 24f) { state.arrayDivisions = it.toInt() }
-                slider("Division Y", state.arrayRows.toFloat(), 1f, 24f) { state.arrayRows = it.toInt() }
-                val row = LinearLayout(context).apply { orientation = HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-                row.addView(TextView(context).apply { text = "Initial Position"; textSize = 17f; setTextColor(Color.WHITE) }, LayoutParams(0, -1, 1f))
-                val initial = TextView(context).apply {
-                    text = "▦"; textSize = 28f; gravity = Gravity.CENTER; setTextColor(Color.WHITE)
-                    background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.BLACK) }
-                    setOnClickListener { showArrayInitialPosition() }
-                }
-                row.addView(initial, LayoutParams(dp(40), dp(40)))
-                box.addView(row, LayoutParams(-1, dp(48)).apply { topMargin = dp(3) })
-            }
-            "Perspective" -> {
-                slider("Division X", state.divisionX.toFloat(), 1f, 10f) { state.divisionX = it.toInt() }
-                slider("Division Y", state.divisionY.toFloat(), 1f, 10f) { state.divisionY = it.toInt() }
-                slider("Division Z", state.divisionZ.toFloat(), 1f, 10f) { state.divisionZ = it.toInt() }
-                slider("Phase", state.phase, -100f, 300f, 1f, percent) { state.phase = it }
-                val row = LinearLayout(context).apply { orientation = HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-                row.addView(TextView(context).apply { text = "Initial Position"; textSize = 17f; setTextColor(Color.WHITE) }, LayoutParams(0, -1, 1f))
-                for (mode in 0..2) {
-                    val g = PositionGlyph(context, mode) { state.perspectiveMode = mode; state.rulerTransform.rotation = 0f; refresh(); changed() }
-                    positionButtons += g
-                    row.addView(g, LayoutParams(dp(35), dp(35)).apply { leftMargin = dp(3) })
-                }
-                box.addView(row, LayoutParams(-1, dp(46)).apply { topMargin = dp(4) })
-            }
-        }
+            text = caption
+            textSize = 16f
+            setTextColor(0xFFE6E6E6.toInt())
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(8), 0, 0, 0)
+        }, LayoutParams(-1, dp(23)))
         return box
     }
 
-    private fun showArrayInitialPosition() {
-        val grid = LinearLayout(context).apply { orientation = VERTICAL; gravity = Gravity.CENTER; setPadding(dp(12), dp(12), dp(12), dp(12)) }
-        for (y in 0..2) {
-            val row = LinearLayout(context).apply { orientation = HORIZONTAL; gravity = Gravity.CENTER }
-            for (x in 0..2) {
-                val xx = x; val yy = y
-                row.addView(TextView(context).apply {
-                    text = if (state.arrayOriginX == xx && state.arrayOriginY == yy) "●" else "○"
-                    textSize = 28f; gravity = Gravity.CENTER; setTextColor(if (state.arrayOriginX == xx && state.arrayOriginY == yy) selectedBlue else Color.WHITE)
-                    setOnClickListener { state.arrayOriginX = xx; state.arrayOriginY = yy; changed() }
-                }, LayoutParams(dp(48), dp(48)))
-            }
-            grid.addView(row)
+    private fun LinearLayout.slider(title: String, initial: Float, min: Float, max: Float, fmt: (Float) -> String, apply: (Float) -> Unit) {
+        addView(RulerSlider(context, title, initial, min, max, fmt) { v -> apply(v); changed() }, LayoutParams(-1, (dp(113) / 2f + 0.5f).toInt()))
+    }
+
+    /** "Initial Position" row: label on the left, round black buttons on the right (ibis: 56dp row). */
+    private fun LinearLayout.positionRow(glyphs: List<PositionGlyph>) {
+        val row = LinearLayout(context).apply { orientation = HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(8), 0, dp(7), 0) }
+        row.addView(TextView(context).apply {
+            text = "Initial Position"
+            textSize = 18f
+            setTextColor(Color.WHITE)
+        }, LayoutParams(0, -2, 1f))
+        glyphs.forEachIndexed { i, g ->
+            row.addView(g, LayoutParams(dp(33), dp(33)).apply { if (i > 0) leftMargin = dp(5) / 2 })
         }
-        AlertDialog.Builder(context, AppUiTheme.alertDialogStyle()).setTitle("Initial Position").setView(grid).setPositiveButton("OK", null).show()
+        addView(row, LayoutParams(-1, dp(56)))
+    }
+
+    /** One settings box per symmetry ruler, exactly the controls ibis shows; only the active one is visible. */
+    private fun buildSymmetryPanels() {
+        symmetryPanels["Mirror"] = settingsBox("Mirror Ruler").apply {
+            slider("Phase", state.phaseOf("Mirror"), -100f, 300f, percent) { state.setPhase("Mirror", it) }
+        }
+        symmetryPanels["Kaleidoscope"] = settingsBox("Kaleidoscope Ruler").apply {
+            slider("Division", state.kaleidoscopeDivisions.toFloat(), 2f, 80f, whole) { state.kaleidoscopeDivisions = it.toInt() }
+            slider("Phase", state.phaseOf("Kaleidoscope"), -100f, 300f, percent) { state.setPhase("Kaleidoscope", it) }
+        }
+        symmetryPanels["Rotation"] = settingsBox("Rotation Ruler").apply {
+            slider("Division", state.rotationDivisions.toFloat(), 2f, 80f, whole) { state.rotationDivisions = it.toInt() }
+            slider("Phase", state.phaseOf("Rotation"), -100f, 300f, percent) { state.setPhase("Rotation", it) }
+        }
+        symmetryPanels["Array"] = settingsBox("Array Ruler").apply {
+            slider("Division X", state.arrayDivisions.toFloat(), 1f, 10f, whole) { state.arrayDivisions = it.toInt() }
+            slider("Division Y", state.arrayRows.toFloat(), 1f, 10f, whole) { state.arrayRows = it.toInt() }
+            positionRow(listOf(PositionGlyph(context, 3) { showArrayInitialPosition() }))
+        }
+        symmetryPanels["Perspective"] = settingsBox("Perspective Array Ruler").apply {
+            slider("Division X", state.divisionX.toFloat(), 1f, 10f, whole) { state.divisionX = it.toInt() }
+            slider("Division Y", state.divisionY.toFloat(), 1f, 10f, whole) { state.divisionY = it.toInt() }
+            slider("Division Z", state.divisionZ.toFloat(), 1f, 10f, whole) { state.divisionZ = it.toInt() }
+            slider("Phase", state.phase, -100f, 300f, percent) { state.phase = it }
+            positionRow((0..2).map { mode ->
+                PositionGlyph(context, mode) {
+                    state.perspectiveMode = mode
+                    state.symmetryTransform.rotation = 0f
+                    changed()
+                }
+            })
+        }
+    }
+
+    /** Picks which Array cell is the "initial position": the cell you draw in; every other cell receives a copy. */
+    private fun showArrayInitialPosition() {
+        val picker = ArrayCellPicker(context, state.arrayDivisions, state.arrayRows, state.arrayOriginX, state.arrayOriginY, dp) { x, y ->
+            state.arrayOriginX = x; state.arrayOriginY = y
+            changed()
+        }
+        val box = LinearLayout(context).apply { gravity = Gravity.CENTER; setPadding(dp(16), dp(12), dp(16), dp(4)) }
+        box.addView(picker, LayoutParams(dp(220), dp(220)))
+        AlertDialog.Builder(context, AppUiTheme.alertDialogStyle())
+            .setTitle("Initial Position")
+            .setView(box)
+            .setPositiveButton("OK", null)
+            .show()
     }
 
     private fun pickRuler(name: String) {
@@ -271,21 +287,16 @@ class RulerToolPopover(
             state.activeRuler = "OFF"
             hideMenu()
         } else {
+            val sameMenuOpen = menuType == name
             state.activeRuler = name          // also creates the first ruler of this type
-            if (name in setOf("Straight", "Circular", "Elliptical")) {
-                val sameMenuOpen = menuType == name
-                if (sameMenuOpen) hideMenu() else showMenu(name)
-            } else {
-                hideMenu()
-            }
+            if (sameMenuOpen) hideMenu() else showMenu(name)
         }
         refresh()
         changed()
     }
 
     private fun pickSymmetry(name: String) {
-        hideMenu()
-        state.activeRuler = name
+        state.activeSymmetry = name
         refresh()
         changed()
     }
@@ -350,16 +361,11 @@ class RulerToolPopover(
 
     private fun refresh() {
         rulerGlyphs.forEach { (name, v) -> v.selectedColor = selectedBlue; v.setSelectedState(state.activeRuler == name) }
-        symmetryGlyphs.forEach { (name, v) -> v.selectedColor = selectedBlue; v.setSelectedState(state.activeRuler == name) }
-        val settingsType = state.activeRuler.takeIf { it in setOf("Radial", "Mirror", "Kaleidoscope", "Array", "Perspective") }
-        if (settingsType != contextualType) {
-            contextualPanel.removeAllViews()
-            positionButtons.clear()
-            contextualType = settingsType
-            if (settingsType != null) contextualPanel.addView(buildContextualPanel(settingsType), LayoutParams(-1, -2))
-        }
-        contextualPanel.visibility = if (settingsType == null) GONE else VISIBLE
-        positionButtons.forEachIndexed { i, g -> g.setSelectedState(state.perspectiveMode == i) }
+        symmetryGlyphs.forEach { (name, v) -> v.selectedColor = selectedBlue; v.setSelectedState(state.activeSymmetry == name) }
+        // The panel only grows while a symmetry ruler is chosen; with OFF it falls back to its default size.
+        symmetryPanels.forEach { (type, box) -> box.visibility = if (state.activeSymmetry == type) VISIBLE else GONE }
+        attachBar("symmetry", state.activeSymmetry != "OFF")
+        attachBar("ruler", menuType != null)
         rulerColorSwatch.background = colorSwatch(state.rulerColor)
         symmetryColorSwatch.background = colorSwatch(state.symmetryRulerColor)
     }
@@ -438,12 +444,14 @@ class RulerGlyph(
         val u = d // 1dp
         when (kind) {
             "OFF" -> {
+                val keep = stroke.alpha
+                stroke.alpha = 120; stroke.strokeWidth = 1.2f * d
+                val save = canvas.save(); canvas.rotate(-45f, cx + 5 * u, cy - 4 * u)
+                canvas.drawRoundRect(RectF(cx - 2 * u, cy - 8 * u, cx + 12 * u, cy - 0 * u), 2 * u, 2 * u, stroke)
+                canvas.restoreToCount(save)
+                stroke.alpha = keep
                 text.textSize = 15f * d
-                canvas.drawText("OFF", cx, cy + 2f * u, text)
-                // little pointer glyph under the label
-                stroke.strokeWidth = 1.2f * d
-                val r = RectF(cx - 12 * u, cy + 4 * u, cx - 3 * u, cy + 12 * u)
-                canvas.drawRoundRect(r, 2 * u, 2 * u, stroke)
+                canvas.drawText("OFF", cx, cy + 5f * u, text)
             }
             "Straight" -> {
                 val save = canvas.save(); canvas.rotate(-45f, cx, cy)
@@ -480,7 +488,7 @@ class RulerGlyph(
                 canvas.drawPath(r, stroke)
                 canvas.drawLine(cx, cy - 11 * u, cx, cy + 11 * u, stroke)
             }
-            "Quad" -> {
+            "Kaleidoscope" -> {
                 canvas.drawLine(cx, cy - 12 * u, cx, cy + 12 * u, stroke)
                 canvas.drawLine(cx - 12 * u, cy, cx + 12 * u, cy, stroke)
                 fun tri(x0: Float, y0: Float, x1: Float, y1: Float, x2: Float, y2: Float, solid: Boolean) {
@@ -492,7 +500,7 @@ class RulerGlyph(
                 tri(-12f, 2f, -2f, 2f, -12f, 10f, false)
                 tri(12f, 2f, 2f, 2f, 12f, 10f, true)
             }
-            "Kaleidoscope" -> {
+            "Rotation" -> {
                 val rect = RectF(cx - 12 * u, cy - 12 * u, cx + 12 * u, cy + 12 * u)
                 for (i in 0 until 8) {
                     if (i % 2 == 0) canvas.drawArc(rect, i * 45f, 45f, true, fill)
@@ -553,7 +561,7 @@ class PositionGlyph(context: Context, private val mode: Int, private val onPick:
         val d = resources.displayMetrics.density
         val cx = width / 2f; val cy = height / 2f
         canvas.drawCircle(cx, cy, minOf(width, height) / 2f, bg)
-        stroke.color = if (picked) 0xFF5C8DE6.toInt() else Color.WHITE
+        stroke.color = Color.WHITE
         stroke.strokeWidth = 1.5f * d
         val u = d
         when (mode) {
@@ -575,6 +583,14 @@ class PositionGlyph(context: Context, private val mode: Int, private val onPick:
                 canvas.drawLine(cx, cy, cx - 10 * u, cy - 5 * u, stroke)
                 canvas.drawLine(cx, cy, cx + 10 * u, cy - 5 * u, stroke)
             }
+            3 -> { // array grid
+                canvas.drawRect(cx - 10 * u, cy - 10 * u, cx + 10 * u, cy + 10 * u, stroke)
+                for (k in 1..2) {
+                    val o = -10 * u + k * 20 * u / 3f
+                    canvas.drawLine(cx + o, cy - 10 * u, cx + o, cy + 10 * u, stroke)
+                    canvas.drawLine(cx - 10 * u, cy + o, cx + 10 * u, cy + o, stroke)
+                }
+            }
             else -> { // three-point: cube seen from above
                 val p = Path().apply {
                     moveTo(cx - 10 * u, cy - 3 * u); lineTo(cx, cy - 10 * u); lineTo(cx + 10 * u, cy - 3 * u)
@@ -586,5 +602,136 @@ class PositionGlyph(context: Context, private val mode: Int, private val onPick:
                 canvas.drawLine(cx, cy + 1 * u, cx + 10 * u, cy - 3 * u, stroke)
             }
         }
+    }
+}
+
+
+/**
+ * ibis settings slider, drawn in one piece to the screenshot's measurements (dp, relative to the settings box):
+ * label 18sp at x=8, readout 15sp right-aligned to the track end, black 23dp round -/+ buttons centred 20dp from the
+ * edges, 7dp track, 23dp white thumb whose centre travels the full track, block height 56.5.
+ */
+class RulerSlider(
+    context: Context,
+    private val title: String,
+    initial: Float,
+    private val minValue: Float,
+    private val maxValue: Float,
+    private val format: (Float) -> String,
+    private val onValue: (Float) -> Unit
+) : View(context) {
+    private val d = resources.displayMetrics.density
+    private var value = initial.coerceIn(minValue, maxValue)
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private var dragging = false
+
+    private val w get() = width / d
+    private val minusX get() = 20.5f
+    private val plusX get() = w - 20f
+    private val trackL get() = 44f
+    private val trackR get() = w - 43f
+    private val trackY = 40.5f
+
+    private fun fraction() = ((value - minValue) / (maxValue - minValue)).coerceIn(0f, 1f)
+    private fun setFromX(xDp: Float) {
+        val f = ((xDp - trackL) / (trackR - trackL)).coerceIn(0f, 1f)
+        commit((minValue + f * (maxValue - minValue)).let { Math.round(it).toFloat() })
+    }
+    private fun commit(v: Float) {
+        val nv = v.coerceIn(minValue, maxValue)
+        if (nv != value) { value = nv; invalidate(); onValue(nv) }
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        paint.style = Paint.Style.FILL
+        paint.color = Color.WHITE
+        paint.textSize = 18f * resources.displayMetrics.scaledDensity
+        paint.textAlign = Paint.Align.LEFT
+        var fm = paint.fontMetrics
+        canvas.drawText(title, 8f * d, 12.5f * d - (fm.ascent + fm.descent) / 2f, paint)
+        paint.color = 0xFFE1E1E1.toInt()
+        paint.textSize = 15f * resources.displayMetrics.scaledDensity
+        paint.textAlign = Paint.Align.RIGHT
+        fm = paint.fontMetrics
+        canvas.drawText(format(value), (trackR - 2.5f) * d, 17f * d - (fm.ascent + fm.descent) / 2f, paint)
+
+        // track
+        val h = 3.5f * d
+        val ty = trackY * d
+        paint.color = 0xFFC4C4C4.toInt()
+        canvas.drawRoundRect(RectF(trackL * d, ty - h, trackR * d, ty + h), h, h, paint)
+        val tx = (trackL + fraction() * (trackR - trackL)) * d
+        paint.color = 0xFF3C6EB4.toInt()
+        canvas.drawRoundRect(RectF(trackL * d, ty - h, tx, ty + h), h, h, paint)
+        // thumb
+        paint.color = 0x33000000
+        canvas.drawCircle(tx, ty + 1f * d, 11.5f * d, paint)
+        paint.color = Color.WHITE
+        canvas.drawCircle(tx, ty, 11.5f * d, paint)
+
+        // step buttons
+        for (side in 0..1) {
+            val cx = (if (side == 0) minusX else plusX) * d
+            paint.style = Paint.Style.FILL; paint.color = Color.BLACK
+            canvas.drawCircle(cx, ty, 11.5f * d, paint)
+            paint.style = Paint.Style.STROKE; paint.color = Color.WHITE; paint.strokeWidth = 2.4f * d
+            paint.strokeCap = Paint.Cap.BUTT
+            canvas.drawLine(cx - 5f * d, ty, cx + 5f * d, ty, paint)
+            if (side == 1) canvas.drawLine(cx, ty - 5f * d, cx, ty + 5f * d, paint)
+        }
+    }
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        val x = event.x / d; val y = event.y / d
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                if (abs(y - trackY) > 20f) return false
+                parent?.requestDisallowInterceptTouchEvent(true)
+                when {
+                    abs(x - minusX) < 18f -> { commit(value - 1f); return true }
+                    abs(x - plusX) < 18f -> { commit(value + 1f); return true }
+                    x > trackL - 14f && x < trackR + 14f -> { dragging = true; setFromX(x); return true }
+                }
+                return false
+            }
+            MotionEvent.ACTION_MOVE -> if (dragging) { setFromX(x); return true }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> { dragging = false; return true }
+        }
+        return true
+    }
+}
+
+/** Grid of Division X by Division Y cells; tap one to make it the Array's initial (source) cell. */
+class ArrayCellPicker(
+    context: Context,
+    private val nu: Int,
+    private val nv: Int,
+    private var ox: Int,
+    private var oy: Int,
+    private val dp: (Int) -> Int,
+    private val onPick: (Int, Int) -> Unit
+) : View(context) {
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    init { ox = ox.coerceIn(0, nu - 1); oy = oy.coerceIn(0, nv - 1) }
+
+    override fun onDraw(canvas: Canvas) {
+        val cw = width.toFloat() / nu; val ch = height.toFloat() / nv
+        for (j in 0 until nv) for (i in 0 until nu) {
+            paint.style = Paint.Style.FILL
+            paint.color = if (i == ox && j == oy) 0xFF5C8DE6.toInt() else 0x22FFFFFF
+            canvas.drawRect(i * cw + 2, j * ch + 2, (i + 1) * cw - 2, (j + 1) * ch - 2, paint)
+        }
+        paint.style = Paint.Style.STROKE; paint.color = 0xFF999999.toInt(); paint.strokeWidth = 2f
+        for (i in 0..nu) canvas.drawLine(i * cw, 0f, i * cw, height.toFloat(), paint)
+        for (j in 0..nv) canvas.drawLine(0f, j * ch, width.toFloat(), j * ch, paint)
+    }
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (event.actionMasked == MotionEvent.ACTION_DOWN || event.actionMasked == MotionEvent.ACTION_MOVE) {
+            ox = (event.x / width * nu).toInt().coerceIn(0, nu - 1)
+            oy = (event.y / height * nv).toInt().coerceIn(0, nv - 1)
+            invalidate(); onPick(ox, oy)
+        }
+        return true
     }
 }

@@ -6,42 +6,54 @@ import kotlin.math.*
 /** One ruler. Zero centre/radii mean "not laid out yet"; [RulerState.ensureLayout] fills them from the document size. */
 data class RulerTransform(var centerX: Float = 0f, var centerY: Float = 0f, var radiusX: Float = 0f, var radiusY: Float = 0f, var rotation: Float = 0f)
 
-/** Shared ruler configuration. Coordinates in rulerTransform are document pixels. */
+/**
+ * Shared ruler configuration. Coordinates in each RulerTransform are document pixels.
+ * Like ibis, the Ruler row (guide lines) and the Symmetry Ruler row (copy engines) are independent:
+ * [activeRuler] is OFF or a line ruler, [activeSymmetry] is OFF or a symmetry ruler.
+ */
 class RulerState {
     companion object {
-        val TYPES = listOf("OFF", "Straight", "Circular", "Elliptical", "Radial", "Mirror", "Quad", "Kaleidoscope", "Array", "Perspective")
-        /** Guide rulers that can exist several times (Add / Select / Delete menu). */
         val LINE_TYPES = listOf("Straight", "Circular", "Elliptical", "Radial")
+        val SYMMETRY_TYPES = listOf("Mirror", "Kaleidoscope", "Rotation", "Array", "Perspective")
+        val TYPES = listOf("OFF") + LINE_TYPES + SYMMETRY_TYPES
         const val RADIAL_LINES = 32
-        fun displayName(type: String) = when (type) {
-            "Quad" -> "Quad Mirror"; "Perspective" -> "Perspective Array"; else -> type
-        }
+        fun displayName(type: String) = if (type == "Perspective") "Perspective Array" else type
     }
 
     private val lists = HashMap<String, MutableList<RulerTransform>>()
     private val selected = HashMap<String, Int>()
     private val fallback = RulerTransform()
+    private val phases = HashMap<String, Float>()
     private var docW = 0
     private var docH = 0
 
+    /** OFF or one of [LINE_TYPES]. */
     var activeRuler: String = "OFF"
         set(value) {
-            field = value.takeIf { it in TYPES } ?: "OFF"
+            field = value.takeIf { it in LINE_TYPES } ?: "OFF"
             if (field != "OFF") ensureRuler(field)
         }
 
-    /** The selected ruler of the active type (a shared fallback while OFF). */
-    val rulerTransform: RulerTransform get() = current(activeRuler) ?: fallback
+    /** OFF or one of [SYMMETRY_TYPES]. */
+    var activeSymmetry: String = "OFF"
+        set(value) {
+            field = value.takeIf { it in SYMMETRY_TYPES } ?: "OFF"
+            if (field != "OFF") ensureRuler(field)
+        }
 
-    var kaleidoscopeDivisions: Int = 36; set(value) { field = value.coerceIn(2, 120) }
-    var kaleidoscopePhase: Float = 0f; set(value) { field = value.coerceIn(-180f, 180f) }
-    var radialDivision: Int = 36; set(value) { field = value.coerceIn(2, 120) }
-    var radialPhase: Float = 0f; set(value) { field = value.coerceIn(-100f, 300f) }
-    var arrayDivisions: Int = 3; set(value) { field = value.coerceIn(1, 24) }
-    var arrayRows: Int = 3; set(value) { field = value.coerceIn(1, 24) }
-    var arrayOriginX: Int = 1; set(value) { field = value.coerceIn(0, 2) }
-    var arrayOriginY: Int = 1; set(value) { field = value.coerceIn(0, 2) }
-    var mirrorPhase: Float = 0f; set(value) { field = value.coerceIn(-180f, 180f) }
+    /** The selected line ruler (a shared fallback while OFF). */
+    val rulerTransform: RulerTransform get() = current(activeRuler) ?: fallback
+    /** The transform of the active symmetry ruler (a shared fallback while OFF). */
+    val symmetryTransform: RulerTransform get() = current(activeSymmetry) ?: fallback
+
+    var kaleidoscopeDivisions: Int = 36; set(value) { field = value.coerceIn(2, 80) }
+    var rotationDivisions: Int = 36; set(value) { field = value.coerceIn(2, 80) }
+    /** Array Division X / Y. */
+    var arrayDivisions: Int = 3; set(value) { field = value.coerceIn(1, 10) }
+    var arrayRows: Int = 3; set(value) { field = value.coerceIn(1, 10) }
+    /** Array "Initial Position": the cell you draw in (0-based, clamped to the grid when used). */
+    var arrayOriginX: Int = 0; set(value) { field = value.coerceAtLeast(0) }
+    var arrayOriginY: Int = 0; set(value) { field = value.coerceAtLeast(0) }
     var divisionX: Int = 3; set(value) { field = value.coerceIn(1, 10) }
     var divisionY: Int = 3; set(value) { field = value.coerceIn(1, 10) }
     var divisionZ: Int = 3; set(value) { field = value.coerceIn(1, 10) }
@@ -49,16 +61,36 @@ class RulerState {
     var phase: Float = 0f; set(value) { field = value.coerceIn(-100f, 300f) }
     /** 0 = 1-point, 1 = 2-point, 2 = 3-point perspective. */
     var perspectiveMode: Int = 0; set(value) { field = value.coerceIn(0, 2) }
-    /** Where the current stroke started (document pixels); picks the source cell of the Perspective Array. */
-    var perspectiveAnchor: PointF? = null
+    /** Where the current stroke started (document pixels); picks the source cell of Array / Perspective Array. */
+    var symmetryAnchor: PointF? = null
     var rulerColor: Int = 0xFFFF0000.toInt()
     var symmetryRulerColor: Int = 0xFF0099FF.toInt()
     var isGuideLocked: Boolean = false
     var isGuideVisible: Boolean = true
     var isPopoverOpen: Boolean = false; internal set
 
-    fun docWidthForArray(): Int = docW.coerceAtLeast(1)
-    fun docHeightForArray(): Int = docH.coerceAtLeast(1)
+    val anyActive: Boolean get() = activeRuler != "OFF" || activeSymmetry != "OFF"
+
+    /** Phase slider value (percent) of Mirror, Kaleidoscope or Rotation. */
+    fun phaseOf(type: String): Float = if (type == "Perspective") phase else phases[type] ?: 0f
+    fun setPhase(type: String, percent: Float) {
+        if (type == "Perspective") phase = percent else phases[type] = percent.coerceIn(-100f, 300f)
+    }
+
+    /** Number of guide lines (divisions) of a rotational symmetry ruler. */
+    fun divisionsOf(type: String): Int = when (type) {
+        "Mirror" -> 2; "Kaleidoscope" -> kaleidoscopeDivisions; "Rotation" -> rotationDivisions; else -> 1
+    }
+
+    /** Angle of the guide in degrees: its rotation plus the Phase slider (a share of one division). */
+    fun guideAngle(type: String): Float {
+        val t = current(type) ?: return 0f
+        val offset = when (type) {
+            "Mirror", "Kaleidoscope", "Rotation" -> phaseOf(type) / 100f * 360f / divisionsOf(type)
+            else -> 0f
+        }
+        return t.rotation + offset
+    }
 
     fun rulersOf(type: String): MutableList<RulerTransform> = lists.getOrPut(type) { mutableListOf() }
     fun selectedIndex(type: String): Int = (selected[type] ?: 0).coerceIn(0, (rulersOf(type).size - 1).coerceAtLeast(0))
@@ -74,6 +106,13 @@ class RulerState {
         selected[type] = list.lastIndex
         ensureLayout(docW, docH)
         return list.lastIndex
+    }
+
+    /** Puts the selected ruler of [type] back to its default position, size and angle. */
+    fun resetRuler(type: String) {
+        val t = current(type) ?: return
+        t.centerX = 0f; t.centerY = 0f; t.radiusX = 0f; t.radiusY = 0f; t.rotation = 0f
+        ensureLayout(docW, docH)
     }
 
     /** Selects the next ruler of [type] (wraps around). Returns the new index. */
@@ -106,12 +145,12 @@ class RulerState {
         lists.forEach { (type, list) ->
             list.forEachIndexed { index, t ->
                 if (t.radiusX == 0f) {
-                    // Large by default: a circle spans ~70% of the short side, an ellipse ~80% x 50% of the canvas.
                     when (type) {
                         "Elliptical" -> { t.radiusX = w * 0.40f; t.radiusY = h * 0.25f }
+                        "Array" -> { t.radiusX = m * 0.30f; t.radiusY = m * 0.30f }
                         else -> { t.radiusX = m * 0.35f; t.radiusY = m * 0.35f }
                     }
-                    if (index > 0) { // keep extra rulers distinguishable
+                    if (index > 0 && type in LINE_TYPES) { // keep extra rulers distinguishable
                         t.centerX = (w / 2f + index * m * 0.08f).coerceIn(0f, w.toFloat())
                         t.centerY = (h / 2f + index * m * 0.08f).coerceIn(0f, h.toFloat())
                         if (type == "Straight") t.centerX = w / 2f
@@ -154,11 +193,9 @@ fun snapPointToRuler(point: PointF, state: RulerState, anchor: PointF? = null): 
             PointF(start.x + c * along, start.y + s * along)
         }
         "Radial" -> {
-            var angle = atan2(start.y - t.centerY, start.x - t.centerX).toDouble()
-            val phase = Math.toRadians(state.radialPhase.toDouble())
-            val step = 2.0 * PI / state.radialDivision.coerceAtLeast(2)
-            angle = phase + kotlin.math.round((angle - phase) / step) * step
-            val rx = cos(angle).toFloat(); val ry = sin(angle).toFloat()
+            var rx = start.x - t.centerX; var ry = start.y - t.centerY
+            if (hypot(rx, ry) < 2f) { rx = c; ry = s }
+            val len = hypot(rx, ry); rx /= len; ry /= len
             val along = (point.x - t.centerX) * rx + (point.y - t.centerY) * ry
             PointF(t.centerX + rx * along, t.centerY + ry * along)
         }
@@ -199,88 +236,69 @@ data class RulerSymmetryTransform(
 }
 
 /**
- * Returns every symmetry copy, including the identity transform.
- * Kaleidoscope produces rotational copies AND a reflected copy in each sector,
- * which is the mirrored-wedge behavior expected from a kaleidoscope ruler.
+ * Returns every symmetry copy of the active symmetry ruler, including the identity transform.
+ *  - Mirror: the original plus its reflection across the guide.
+ *  - Kaleidoscope: [divisions] sectors around the centre, every second one mirrored.
+ *  - Rotation: [divisions] plain rotated copies.
+ *  - Array: translated copies in every other cell of the grid (source cell = where the stroke started).
+ *  - Perspective: projective copies, see [perspectiveTransforms].
  */
 fun getRulerSymmetryTransforms(state: RulerState): List<RulerSymmetryTransform> {
-    val centerX = state.rulerTransform.centerX
-    val centerY = state.rulerTransform.centerY
+    val type = state.activeSymmetry
+    val t = state.symmetryTransform
+    val centerX = t.centerX
+    val centerY = t.centerY
 
     fun aroundCenter(a: Double, b: Double, c: Double, d: Double) = RulerSymmetryTransform(
         a.toFloat(), b.toFloat(), c.toFloat(), d.toFloat(),
         (centerX - a * centerX - c * centerY).toFloat(),
         (centerY - b * centerX - d * centerY).toFloat()
     )
-
-    fun multiply(
-        leftA: Double, leftB: Double, leftC: Double, leftD: Double,
-        rightA: Double, rightB: Double, rightC: Double, rightD: Double
-    ): DoubleArray = doubleArrayOf(
-        leftA * rightA + leftC * rightB,
-        leftB * rightA + leftD * rightB,
-        leftA * rightC + leftC * rightD,
-        leftB * rightC + leftD * rightD
-    )
+    fun rotation(angle: Double) = aroundCenter(cos(angle), sin(angle), -sin(angle), cos(angle))
+    /** Reflection across the line through the centre at [angle]. */
+    fun reflection(angle: Double) = aroundCenter(cos(2 * angle), sin(2 * angle), sin(2 * angle), -cos(2 * angle))
 
     val identity = aroundCenter(1.0, 0.0, 0.0, 1.0)
-    return when (state.activeRuler) {
+    return when (type) {
         "Perspective" -> perspectiveTransforms(state)
-        "Array" -> {
-            val columns = state.arrayDivisions.coerceIn(1, 24)
-            val rows = state.arrayRows.coerceIn(1, 24)
-            val cellW = (state.docWidthForArray()).toDouble() / columns
-            val cellH = (state.docHeightForArray()).toDouble() / rows
-            val result = ArrayList<RulerSymmetryTransform>(columns * rows)
-            for (y in 0 until rows) for (x in 0 until columns) {
-                val dx = (x - state.arrayOriginX) * cellW
-                val dy = (y - state.arrayOriginY) * cellH
-                result += RulerSymmetryTransform(1f, 0f, 0f, 1f, dx.toFloat(), dy.toFloat())
-            }
-            result
-        }
-        "Mirror" -> {
-            val angle = Math.toRadians((state.rulerTransform.rotation + state.mirrorPhase).toDouble())
-            val cos2 = cos(2.0 * angle)
-            val sin2 = sin(2.0 * angle)
-            listOf(identity, aroundCenter(cos2, sin2, sin2, -cos2))
-        }
-        "Quad" -> {
-            val angle = Math.toRadians((state.rulerTransform.rotation + state.mirrorPhase).toDouble())
-            val c2 = cos(2.0 * angle); val s2 = sin(2.0 * angle)
-            listOf(
-                identity,
-                aroundCenter(c2, s2, s2, -c2),      // reflect across the guide axis
-                aroundCenter(-c2, -s2, -s2, c2),    // reflect across the perpendicular axis
-                aroundCenter(-1.0, 0.0, 0.0, -1.0)  // point reflection through the centre
-            )
+        "Array" -> arrayTransforms(state)
+        "Mirror" -> listOf(identity, reflection(Math.toRadians(state.guideAngle("Mirror").toDouble())))
+        "Rotation" -> {
+            val n = state.rotationDivisions
+            (0 until n).map { rotation(2.0 * PI * it / n) }
         }
         "Kaleidoscope" -> {
-            val baseAngle = Math.toRadians((state.rulerTransform.rotation + state.kaleidoscopePhase).toDouble())
-            val fA = cos(2.0 * baseAngle)
-            val fB = sin(2.0 * baseAngle)
-            val fC = sin(2.0 * baseAngle)
-            val fD = -cos(2.0 * baseAngle)
-            val result = ArrayList<RulerSymmetryTransform>()
-            val divisions = state.kaleidoscopeDivisions.coerceIn(2, 24)
-            for (index in 0 until divisions) {
-                val angle = 2.0 * PI * index / divisions
-                val cosA = cos(angle)
-                val sinA = sin(angle)
-                // Rotated copy for this sector.
-                val rotation = multiply(cosA, sinA, -sinA, cosA, 1.0, 0.0, 0.0, 1.0)
-                result += aroundCenter(rotation[0], rotation[1], rotation[2], rotation[3])
-                // Reflection across the sector's radial boundary, then rotate it
-                // into this sector. This supplies the missing mirrored half-sector.
-                val reflected = multiply(cosA, sinA, -sinA, cosA, fA, fB, fC, fD)
-                result += aroundCenter(reflected[0], reflected[1], reflected[2], reflected[3])
+            val n = state.kaleidoscopeDivisions
+            val step = 2.0 * PI / n
+            val beta = Math.toRadians(state.guideAngle("Kaleidoscope").toDouble())
+            (0 until n).map { k ->
+                if (k % 2 == 0) rotation(k * step)
+                else reflection(beta + (k + 1) * step / 2.0) // R((k+1)step + 2beta) after F0
             }
-            result
         }
         else -> listOf(identity)
     }
 }
 
-/** Returns the original point plus all Mirror/Kaleidoscope symmetry copies. */
+/** Translated copies of the stroke into every other cell of the Array grid, relative to the initial-position cell (nearest 64). */
+fun arrayTransforms(state: RulerState): List<RulerSymmetryTransform> {
+    val identity = RulerSymmetryTransform(1f, 0f, 0f, 1f, 0f, 0f)
+    val t = state.symmetryTransform
+    val nu = state.arrayDivisions; val nv = state.arrayRows
+    val cw = 2f * t.radiusX / nu; val ch = 2f * t.radiusY / nv
+    if (cw < 1f || ch < 1f) return listOf(identity)
+    val a = Math.toRadians(t.rotation.toDouble()); val c = cos(a).toFloat(); val s = sin(a).toFloat()
+    val i0 = state.arrayOriginX.coerceIn(0, nu - 1); val j0 = state.arrayOriginY.coerceIn(0, nv - 1)
+    val out = ArrayList<Pair<Float, RulerSymmetryTransform>>()
+    for (j in 0 until nv) for (i in 0 until nu) {
+        if (i == i0 && j == j0) continue
+        val ox = (i - i0) * cw; val oy = (j - j0) * ch
+        val tx = ox * c - oy * s; val ty = ox * s + oy * c
+        out += hypot(ox, oy) to RulerSymmetryTransform(1f, 0f, 0f, 1f, tx, ty)
+    }
+    return listOf(identity) + out.sortedBy { it.first }.take(64).map { it.second }
+}
+
+/** Returns the original point plus all symmetry copies. */
 fun getMirroredPoints(point: PointF, state: RulerState): List<PointF> =
     getRulerSymmetryTransforms(state).map { it.map(point) }

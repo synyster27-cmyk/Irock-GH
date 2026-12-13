@@ -38,7 +38,7 @@ object ShapeGeometryEngine {
             "Circle" -> { val r=min(w,h)/2f; ellipse(r,r) }
             "Ellipse" -> ellipse(w/2f,h/2f)
             "Polygon" -> {
-                val sides=state.polygonSides.coerceIn(3,12)
+                val sides=state.polygonSides.coerceIn(ShapeToolState.POLYGON_MIN, ShapeToolState.POLYGON_MAX)
                 polygon((0 until sides).map { i -> val a=-Math.PI/2+i*2*Math.PI/sides; PointF(cx+cos(a).toFloat()*w/2f,cy+sin(a).toFloat()*h/2f) })
             }
             "Arrow" -> {

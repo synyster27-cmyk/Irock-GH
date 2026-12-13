@@ -71,6 +71,21 @@ class MainActivity : ComponentActivity() {
         LayerTreeRenderer.trimMemory()
     }
     private lateinit var canvas: MemeCanvasView
+    private val editorExportCoordinator by lazy {
+        EditorExportCoordinator(
+            context = this,
+            renderComposite = { includePaper -> canvas.renderComposite(includePaper) },
+            activeLayerName = { canvas.layers.getOrNull(canvas.activeLayerIndex)?.name },
+            renderActiveLayerTransparent = { canvas.renderActiveLayerTransparent() },
+            showMessage = { message, longDuration ->
+                Toast.makeText(
+                    this,
+                    message,
+                    if (longDuration) Toast.LENGTH_LONG else Toast.LENGTH_SHORT
+                ).show()
+            }
+        )
+    }
     private lateinit var composeEditorState: EditorViewModel
     private lateinit var canvasEditorBridge: CanvasEditorBridge
     private var composeMaterialPreset: MaterialPreset? = null
@@ -109,6 +124,7 @@ class MainActivity : ComponentActivity() {
     /** Set when the editor was opened from My Gallery; the project is saved back to the gallery automatically. */
     private var galleryProjectId: String? = null
     private var galleryStore: GalleryStore? = null
+    private var projectRepository: EditableProjectRepository? = null
     private var layerWindowPopover: LayerWindowPopover? = null
     private var isLayerWindowOpen: Boolean = false
     private lateinit var exitFullscreenButton: ExitFullscreenFloatingButton
@@ -227,7 +243,10 @@ class MainActivity : ComponentActivity() {
         AppUiThemePalette.selected = savedUiTheme
         applyAppUiSystemBars(savedUiTheme)
         galleryProjectId = intent?.getStringExtra(GalleryStore.EXTRA_ID)
-        if (galleryProjectId != null) galleryStore = GalleryStore.shared(this)
+        if (galleryProjectId != null) {
+            galleryStore = GalleryStore.shared(this)
+            projectRepository = galleryStore?.let(::GalleryProjectRepository)
+        }
         // Crash-recovery copies are kept per gallery project so one project can never overwrite another.
         autosaveManager = ProjectAutosaveManager(galleryProjectId?.let { File(filesDir, "gallery_recovery/$it") } ?: File(filesDir, "ava_autosave"))
 
@@ -852,24 +871,13 @@ class MainActivity : ComponentActivity() {
             }
         )
         composeSetTool = shellCallbacks.setTool
-        val composeRoot = ComposeView(this).apply {
-            setContent {
-                AvaEditorShell(composeEditorState, shellCallbacks, transformDock = {
-                    AndroidView(factory = {
-                        (transformDockFrame.parent as? ViewGroup)?.removeView(transformDockFrame)
-                        transformDockFrame.layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-                        transformDockFrame
-                    }, modifier = Modifier.fillMaxSize())
-                }) {
-                    AndroidView(factory = {
-                        // The frame was first assembled inside the legacy LinearLayout. Reset its
-                        // old weighted (zero-height) params before Compose hosts it in the workspace.
-                        canvasFrame.layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-                        canvasFrame
-                    }, modifier = Modifier.fillMaxSize())
-                }
-            }
-        }
+        val composeRoot = EditorComposeHost.create(
+            activity = this,
+            viewModel = composeEditorState,
+            callbacks = shellCallbacks,
+            transformDockFrame = transformDockFrame,
+            canvasFrame = canvasFrame
+        )
         setContentView(composeRoot)
         onBackPressedDispatcher.addCallback(this, transformBackCallback)
         installCanvasModeViewKeeper()
@@ -1500,7 +1508,7 @@ class MainActivity : ComponentActivity() {
                 override fun changeSelectionMode(mode: String) { selectionState.setMode(canvas, mode); changed() }
                 override fun clearLayer() { if (!canvas.clearActiveLayer()) info("Cannot clear a locked or Alpha-Locked layer"); changed() }
                 override fun selectOpacity() { if (!canvas.selectOpaquePixelsFromActiveLayer()) info("The active layer has no visible pixels to select"); changed() }
-                override fun colorRange() { info("Color Range selection is not implemented yet") }
+                override fun colorRange(tolerancePct: Int) { startColorRangeSelection(tolerancePct); changed() }
             }
             SelectionAreaPopover(this, selectionState, actions, ::dp).also { composeSelectionPanel = it }
         }
@@ -1652,35 +1660,12 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun exportCurrentImage(format: String) {
-        // "transparent_png" leaves the canvas background (paper colour) out so only the drawing remains.
-        val composite = canvas.renderComposite(includePaper = format != "transparent_png")
-        if (composite == null) {
-            Toast.makeText(this, "Canvas is not ready", Toast.LENGTH_SHORT).show()
-            return
-        }
-        try {
-            when (format) {
-                "jpg" -> ExportManager.exportJpg(this, composite)
-                else -> ExportManager.exportPng(this, composite)
-            }
-            Toast.makeText(this, "Saved to Pictures/AVA", Toast.LENGTH_SHORT).show()
-        } catch (error: Exception) {
-            Toast.makeText(this, "Export failed: ${error.message}", Toast.LENGTH_LONG).show()
-        } finally { composite.recycle() }
+        editorExportCoordinator.exportCurrentImage(format)
     }
 
     /** ibis "Save Layer as Transparent PNG": the active layer alone, full canvas size, transparent background. */
     private fun saveActiveLayerAsTransparentPng() {
-        val layer = canvas.layers.getOrNull(canvas.activeLayerIndex)
-        val bitmap = canvas.renderActiveLayerTransparent()
-        if (layer == null || bitmap == null) { Toast.makeText(this, "Canvas is not ready", Toast.LENGTH_SHORT).show(); return }
-        try {
-            val safe = layer.name.replace(Regex("[^\\p{L}\\p{N} ._-]"), "").trim().ifBlank { "Layer" }
-            ExportManager.exportPng(this, bitmap, "Ava-$safe-${System.currentTimeMillis()}.png")
-            Toast.makeText(this, "Layer saved to Pictures/AVA", Toast.LENGTH_SHORT).show()
-        } catch (error: Exception) {
-            Toast.makeText(this, "Export failed: ${error.message}", Toast.LENGTH_LONG).show()
-        } finally { bitmap.recycle() }
+        editorExportCoordinator.saveActiveLayerAsTransparentPng()
     }
 
     private fun onExportPng() = exportCurrentImage("png")
@@ -2136,21 +2121,29 @@ class MainActivity : ComponentActivity() {
         val entry = store.get(id)
         if (entry == null) { Toast.makeText(this, "This artwork no longer exists", Toast.LENGTH_LONG).show(); finish(); return }
         val file = store.projectFile(id)
+        var restoredFromBackup = false
         when (mode) {
             GalleryStore.MODE_EDIT -> {
-                if (!file.exists() && !autosaveManager.hasPendingRecovery()) {
+                val repository = projectRepository ?: GalleryProjectRepository(store).also { projectRepository = it }
+                val hasSavedVersion = repository.hasSavedVersion(id)
+                if (!hasSavedVersion && !autosaveManager.hasPendingRecovery()) {
                     Toast.makeText(this, "The saved project file is missing", Toast.LENGTH_LONG).show()
                     finish()
                     return
                 }
-                // The project was never saved normally (for example the app was closed or crashed during the
-                // first session): the newest recovery checkpoint is loaded below instead of failing.
-                if (file.exists()) {
-                    isLoadingGalleryProject = true
-                    val ok = try { runCatching { canvas.loadEditableProject(file) }.getOrDefault(false) }
-                        finally { isLoadingGalleryProject = false }
-                    if (!ok && !autosaveManager.hasPendingRecovery()) {
-                        Toast.makeText(this, "Couldn't restore this artwork", Toast.LENGTH_LONG).show()
+                // The repository owns primary/backup selection and archive loading. Activity only
+                // coordinates the loading state and decides whether recovery can continue.
+                if (hasSavedVersion) {
+                    val result = try {
+                        isLoadingGalleryProject = true
+                        repository.loadSavedVersion(id, canvas)
+                    } finally { isLoadingGalleryProject = false }
+                    if (result.restoredFromBackup) {
+                        restoredFromBackup = true
+                        hasUnsavedChanges = true
+                    }
+                    if (!result.loaded && !autosaveManager.hasPendingRecovery()) {
+                        Toast.makeText(this, "Couldn't restore this artwork or its backup", Toast.LENGTH_LONG).show()
                         finish()
                         return
                     }
@@ -2185,7 +2178,7 @@ class MainActivity : ComponentActivity() {
                 autosaveManager.markProjectSaved()
             }
         } else {
-            hasUnsavedChanges = false
+            hasUnsavedChanges = restoredFromBackup
         }
         refreshComposeLayers()
         composeEditorState.update {
@@ -2205,30 +2198,15 @@ class MainActivity : ComponentActivity() {
         val id = galleryProjectId ?: return true
         val store = galleryStore ?: return true
         if (!::canvas.isInitialized || canvas.layers.isEmpty()) return true
-        canvas.prepareForProjectSave()
         val target = store.projectFile(id)
         if (!hasUnsavedChanges && target.exists()) return true
-        return try {
-            syncProjectColorLibraryFromPreferences()
-            val temp = File(target.parentFile, "$id.ava.tmp")
-            val ok = canvas.saveEditableProject(temp)
-            if (!ok || !temp.exists() || temp.length() <= 0L) { temp.delete(); return false }
-            // renameTo replaces an existing file atomically; the old project is only removed if that fails,
-            // and the finished temp file is kept (not deleted) if even the retry fails.
-            if (!temp.renameTo(target)) {
-                target.delete()
-                if (!temp.renameTo(target)) return false
-            }
-            val composite = runCatching { canvas.renderComposite() }.getOrNull()
-            runCatching { store.finishSave(id, composite) }
-            composite?.takeUnless { it.isRecycled }?.recycle()
-            if (::autosaveManager.isInitialized) autosaveManager.markProjectSaved()
-            hasUnsavedChanges = false
-            if (::composeEditorState.isInitialized) composeEditorState.update { it.copy(hasUnsavedChanges = false) }
-            true
-        } catch (_: Throwable) {
-            false
-        }
+        val repository = projectRepository ?: GalleryProjectRepository(store).also { projectRepository = it }
+        val saved = repository.save(id, canvas) { syncProjectColorLibraryFromPreferences() }
+        if (!saved) return false
+        if (::autosaveManager.isInitialized) autosaveManager.markProjectSaved()
+        hasUnsavedChanges = false
+        if (::composeEditorState.isInitialized) composeEditorState.update { it.copy(hasUnsavedChanges = false) }
+        return true
     }
 
     override fun onPause() {
@@ -3530,7 +3508,7 @@ class MainActivity : ComponentActivity() {
             if (!saved.isNullOrBlank()) try {
                 val array = JSONArray(saved)
                 for (i in 0 until array.length()) { val c = array.getInt(i); if (c !in paletteColors) paletteColors.add(c) }
-            } catch (_: Exception) { }
+            } catch (error: Exception) { AvaDiagnostics.record("MainActivity", "Optional editor operation failed", error) }
         }
         val panel = ColorWindowPopover(this, canvas.brushColor, previousColor, paletteColors, ::dp,
             onColorChanged = { color ->
@@ -3896,6 +3874,21 @@ class MainActivity : ComponentActivity() {
         popup.showAsDropDown(stabilizerButton, -dp(112), dp(6), Gravity.START)
     }
 
+    private fun startColorRangeSelection(tolerancePct: Int) {
+        canvas.selectByColorTolerancePct = tolerancePct.coerceIn(0, 100)
+        selectionState.colorRangeTolerancePct = canvas.selectByColorTolerancePct
+        canvas.activeTool = CanvasTool.SELECT_BY_COLOR
+        canvas.setSelectionEditing(false)
+        composeEditorState.update {
+            it.copy(activeTool = "select_by_color", openPopover = EditorPopover.TOOL_PROPERTIES)
+        }
+        selectionAreaPopup?.dismiss()
+        selectionAreaPopup = null
+        selectionAreaButton.setOpened(false)
+        selectionState.isPopoverOpen = false
+        canvasEditorBridge.publishTool()
+    }
+
     private fun toggleSelectionArea() {
         closeToolSelectPopover()
         rulerToolPopup?.dismiss(); rulerToolPopup = null; rulerToolButton.setOpened(false); rulerState.isPopoverOpen = false
@@ -3916,7 +3909,7 @@ class MainActivity : ComponentActivity() {
             override fun changeSelectionMode(mode: String) { selectionState.setMode(canvas, mode); changed() }
             override fun clearLayer() { if (!canvas.clearActiveLayer()) info("Cannot clear a locked or Alpha-Locked layer"); changed() }
             override fun selectOpacity() { if (!canvas.selectOpaquePixelsFromActiveLayer()) info("The active layer has no visible pixels to select"); changed() }
-            override fun colorRange() { info("Color Range selection is not implemented yet") }
+            override fun colorRange(tolerancePct: Int) { startColorRangeSelection(tolerancePct); changed() }
         }, ::dp))
         val popup = PopupWindow(panel, dp(290), -2, true).apply {
             isOutsideTouchable = true
@@ -3933,6 +3926,7 @@ class MainActivity : ComponentActivity() {
     private fun syncShapeToolButton() {
         if (!::shapeToolButton.isInitialized) return
         shapeToolButton.setActive(shapeToolState.activeShape != "OFF" || shapeToolState.smartShapeEnabled)
+        shapeToolButton.setShape(shapeToolState.activeShape)
     }
 
     /** Applies toolbar state to the live canvas interaction engine. */
@@ -3968,8 +3962,10 @@ class MainActivity : ComponentActivity() {
         selectionAreaPopup?.dismiss(); selectionAreaPopup = null; selectionAreaButton.setOpened(false); selectionState.isPopoverOpen = false
         stabilizerPopup?.dismiss(); stabilizerPopup = null; stabilizerButton.setOpened(false); stabilizerState.isPopoverOpen = false
 
-        val panel = AppUiNativeTheme.apply(ShapeToolPopover(this, shapeToolState, { applyShapeToolSettings() }, ::dp))
-        val popup = PopupWindow(panel, dp(320), -2, true).apply {
+        val panel = ShapeToolPopover(this, shapeToolState, { applyShapeToolSettings() }, ::dp)
+        // ibis panel: 277dp wide, hangs under the toolbar button, caret centred on the button.
+        val popupWidth = dp(277)
+        val popup = PopupWindow(panel, popupWidth, -2, true).apply {
             isOutsideTouchable = true
             setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
             elevation = dp(12).toFloat()
@@ -3983,13 +3979,18 @@ class MainActivity : ComponentActivity() {
         shapeToolPopup = popup
         shapeToolState.isPopoverOpen = true
         shapeToolButton.setOpened(true)
-        // Center the 320dp popover under the 40dp toolbar button.
-        popup.showAsDropDown(shapeToolButton, -dp(140), dp(6), Gravity.START)
+        val loc = IntArray(2); shapeToolButton.getLocationOnScreen(loc)
+        val screenW = resources.displayMetrics.widthPixels
+        val buttonCenter = loc[0] + shapeToolButton.width / 2
+        // Reference screenshot: panel nearly flush with the right screen edge (3dp gap), caret under the button.
+        val left = (screenW - popupWidth - dp(3)).coerceIn(0, (screenW - popupWidth).coerceAtLeast(0))
+        panel.setCaretCenterX(buttonCenter - left)
+        popup.showAtLocation(shapeToolButton.rootView, Gravity.TOP or Gravity.START, left, loc[1] + shapeToolButton.height - dp(2))
     }
 
     private fun syncRulerButton() {
         if (!::rulerToolButton.isInitialized) return
-        rulerToolButton.setActive(rulerState.activeRuler != "OFF")
+        rulerToolButton.setActive(rulerState.anyActive)
         if (::rulerGuideOverlay.isInitialized) rulerGuideOverlay.invalidate()
     }
 
@@ -4036,7 +4037,7 @@ class MainActivity : ComponentActivity() {
 
         val prefs = getSharedPreferences("material_browser", MODE_PRIVATE)
         val favorites = prefs.getStringSet("favorites", emptySet())?.toMutableSet() ?: mutableSetOf()
-        val recent = prefs.getString("recent", "")!!.split('|').filter { it.isNotBlank() }.toMutableList()
+        val recent = (prefs.getString("recent", "") ?: "").split('|').filter { it.isNotBlank() }.toMutableList()
         val allItems = MaterialCatalog.load(this)
         val byId = allItems.associateBy { it.id }
         val folders = allItems.groupBy { it.group }          // insertion order = display order
@@ -4156,9 +4157,9 @@ class MainActivity : ComponentActivity() {
                     else -> allItems
                 }
                 val items = base.filter { query.isEmpty() || it.title.lowercase().contains(query) || it.group.lowercase().contains(query) }
-                titleText.text = if (tab == "All" && openFolder != null) openFolder!! else "Materials"
+                titleText.text = if (tab == "All" && openFolder != null) openFolder.orEmpty() else "Materials"
                 subtitleText.text = if (tab == "All" && openFolder != null) "${items.size} items" else "Choose a folder"
-                sectionTitle.text = when { query.isNotEmpty() -> "SEARCH RESULTS"; tab == "Favorites" -> "FAVORITES"; tab == "History" -> "RECENTLY USED"; else -> openFolder!!.uppercase() }
+                sectionTitle.text = when { query.isNotEmpty() -> "SEARCH RESULTS"; tab == "Favorites" -> "FAVORITES"; tab == "History" -> "RECENTLY USED"; else -> openFolder.orEmpty().uppercase() }
                 countLabel.text = "${items.size} items"
                 items.forEach { grid.addView(itemCard(it), GridLayout.LayoutParams().apply { width = 0; columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f); setMargins(dp(3), dp(4), dp(3), dp(4)) }) }
                 if (items.isEmpty()) grid.addView(label("No materials found", 13f, textMuted).apply { gravity = Gravity.CENTER }, GridLayout.LayoutParams().apply { width = -1; height = dp(90); columnSpec = GridLayout.spec(0, 3) })
@@ -4289,7 +4290,7 @@ class MainActivity : ComponentActivity() {
         viewSettings.isReferenceWindowOpen=show
         if(show) {
             if(referenceWindow==null) referenceWindow=ReferenceWindow(this,canvas,{ setReferenceWindowVisible(false) },{ pickReferenceImage() })
-            val panel=referenceWindow!!
+            val panel = referenceWindow ?: return
             if(panel.parent==null) { val size=dp(220); val lp=FrameLayout.LayoutParams(size,dp(190),Gravity.TOP or Gravity.END).apply { topMargin=dp(18); rightMargin=dp(18) }; canvasFrame.addView(panel,lp) }
             panel.visibility=View.VISIBLE; panel.refreshPreview()
         } else { referenceWindow?.let { canvasFrame.removeView(it) }; referenceWindow=null }
@@ -4618,7 +4619,7 @@ class MainActivity : ComponentActivity() {
         box.addView(reverse)
         val presetSpinner = android.widget.Spinner(this)
         val builtInPresetLabels = listOf("Custom", "Sunset", "Ocean", "Neon", "Sepia", "Pastel")
-        val savedGradientPresets = getSharedPreferences("ava_gradient_presets", MODE_PRIVATE).getStringSet("items", emptySet())!!.toList().sortedBy { it.substringBefore("|").lowercase() }
+        val savedGradientPresets = getSharedPreferences("ava_gradient_presets", MODE_PRIVATE).getStringSet("items", emptySet()).orEmpty().toList().sortedBy { it.substringBefore("|").lowercase() }
         val presetLabels = builtInPresetLabels + savedGradientPresets.map { "★ ${it.substringBefore("|")}" }
         presetSpinner.adapter = android.widget.ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, presetLabels)
         box.addView(TextView(this).apply { text = "Gradient preset"; textSize = 12f; setTextColor(Color.DKGRAY) })
@@ -4632,7 +4633,7 @@ class MainActivity : ComponentActivity() {
                     val name=nameInput.text.toString().trim().take(40)
                     if(name.isNotEmpty()) {
                         val prefs=getSharedPreferences("ava_gradient_presets", MODE_PRIVATE)
-                        val entries=prefs.getStringSet("items", emptySet())!!.toMutableSet()
+                        val entries=prefs.getStringSet("items", emptySet()).orEmpty().toMutableSet()
                         val hex=GradientColorStudio.parseStops(stopsInput.text.toString()).joinToString(",") { String.format("#%06X",0xFFFFFF and it) }
                         entries.removeAll { it.substringBefore("|").equals(name,true) }; entries.add("$name|$hex")
                         prefs.edit().putStringSet("items",entries).apply()
@@ -5194,7 +5195,7 @@ class MainActivity : ComponentActivity() {
             val colors = item.getJSONArray("colors")
             val values = (0 until colors.length()).map { colors.getInt(it) }
             if (values.isNotEmpty()) saved.add(AdvancedColorStudio.Palette(item.optString("name", "Palette ${i + 1}"), values))
-        } catch (_: Exception) { }
+        } catch (error: Exception) { AvaDiagnostics.record("MainActivity", "Optional editor operation failed", error) }
 
         val colorHistory = JSONArray(prefs.getString("history", "[]") ?: "[]").let { a -> (0 until a.length()).mapNotNull { runCatching { a.getInt(it) }.getOrNull() }.take(ColorLibraryEngine.MAX_HISTORY) }.toMutableList()
         val savedSwatches = (projectLibrary?.swatches ?: JSONArray(prefs.getString("swatches", "[]") ?: "[]").let { a -> (0 until a.length()).mapNotNull { runCatching { a.getInt(it) }.getOrNull() }.distinct().takeLast(ColorLibraryEngine.MAX_SWATCHES) }).toMutableList()
@@ -5627,12 +5628,14 @@ class MainActivity : ComponentActivity() {
             if (firstStyle == null) { firstStyle = style; firstSettings = clean }
         }
         brushPresetPrefs.edit().putString("custom_brushes", items.toString()).apply()
-        if (firstStyle != null && firstSettings != null) {
+        val importedStyle = firstStyle
+        val importedSettings = firstSettings
+        if (importedStyle != null && importedSettings != null) {
             saveCurrentBrushProfile()
-            selectedBrushStyle = firstStyle!!
-            canvas.brushStyle = firstStyle!!
-            applyBrushSettings(firstSettings!!)
-            brushEraserState.brushSettings.preset = firstStyle!!
+            selectedBrushStyle = importedStyle
+            canvas.brushStyle = importedStyle
+            applyBrushSettings(importedSettings)
+            brushEraserState.brushSettings.preset = importedStyle
             brushEraserState.syncFromCanvas(canvas, selectedBrushStyle)
         }
         Toast.makeText(this, "Imported ${entries.length()} brush preset(s) into My Brushes", Toast.LENGTH_LONG).show()
