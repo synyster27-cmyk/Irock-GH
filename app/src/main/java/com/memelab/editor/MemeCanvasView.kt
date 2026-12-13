@@ -3191,7 +3191,7 @@ class MemeCanvasView(context: Context) : View(context) {
                             saveSpecialUndoOnce()
                             copyTargetStart = PointF(x, y); copyLastStamp = PointF(x, y)
                             if (specialMode.contains("Move") && !copyMoveSourceCleared) {
-                                val src=copySource ?: return; val r=(specialSize/2f).toInt().coerceAtLeast(1)
+                                val src=copySource ?: return true; val r=(specialSize/2f).toInt().coerceAtLeast(1)
                                 Canvas(bitmap).drawRect(src.x-r, src.y-r, src.x+r, src.y+r, Paint().apply { xfermode=PorterDuffXfermode(PorterDuff.Mode.CLEAR) })
                                 copyMoveSourceCleared=true
                             }

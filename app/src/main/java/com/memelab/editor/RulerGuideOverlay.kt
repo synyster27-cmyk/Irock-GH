@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Path
 import android.view.MotionEvent
 import android.view.View
 import kotlin.math.*
@@ -70,6 +71,110 @@ class RulerGuideOverlay(
             "Array" -> drawArray(canvas)
             "Mirror", "Kaleidoscope", "Rotation" -> drawRaySymmetry(canvas, sym)
         }
+    }
+
+    // ---- Perspective Array ----
+
+    /** Path through the four document-space corners returned by [PerspectiveBox]. */
+    private fun quadPath(q: FloatArray): Path {
+        val path = Path()
+        for (k in 0 until 4) {
+            val p = toView(q[k * 2], q[k * 2 + 1])
+            if (k == 0) path.moveTo(p.first, p.second) else path.lineTo(p.first, p.second)
+        }
+        path.close()
+        return path
+    }
+
+    private fun drawPerspective(canvas: Canvas) {
+        val t = state.symmetryTransform
+        val box = PerspectiveBox(t, state)
+        for (face in box.visibleFaces()) {
+            stroke(state.symmetryRulerColor, 1f, 170)
+            for (j in 0 until face.nv) for (i in 0 until face.nu) {
+                canvas.drawPath(quadPath(box.cellQuad(face, i, j)), paint)
+            }
+            stroke(state.symmetryRulerColor, 2f, 235)
+            canvas.drawPath(quadPath(box.faceOutline(face)), paint)
+        }
+        val (center, size, rotate) = perspectiveHandles(box, t)
+        stroke(symHandleColor(), 1.6f, 235)
+        canvas.drawLine(center.first, center.second, rotate.first, rotate.second, paint)
+        drawCenterHandle(canvas, center)
+        canvas.drawCircle(size.first, size.second, 8f * density, paint)
+        canvas.drawCircle(rotate.first, rotate.second, 8f * density, paint)
+    }
+
+    /** Document pixels -> overlay coordinates, the same conversion the other rulers use. */
+    private fun toView(x: Float, y: Float) = Pair(screenX(x), screenY(y))
+
+    /** Handle positions in the order: centre, resize, rotate. Shared by drawing and touch. */
+    private fun perspectiveHandles(box: PerspectiveBox, t: RulerTransform): List<Pair<Float, Float>> {
+        val center = toView(t.centerX, t.centerY)
+        val size = box.sizeHandle()
+        // The rotate handle hangs below the centre (rotation + 90 degrees), as the drag code expects.
+        val a = Math.toRadians(t.rotation + 90.0)
+        val r = 97f * density
+        val rotate = Pair(center.first + cos(a).toFloat() * r, center.second + sin(a).toFloat() * r)
+        return listOf(center, toView(size.x, size.y), rotate)
+    }
+
+    // ---- Perspective lock / show-hide buttons (bottom left) ----
+
+    /**
+     * MainActivity rotates this whole view with the canvas, so the buttons are placed in screen terms and mapped
+     * back into view coordinates: bottom left, side by side, pulled inward if the rotated view would clip them.
+     * Drawing and touch both use these (touch events already arrive in view coordinates).
+     */
+    private fun buttonCenter(side: Float): Pair<Float, Float> {
+        val a = Math.toRadians(rotation.toDouble()); val c = cos(a).toFloat(); val s = sin(a).toFloat()
+        val mx = 52f * density - width / 2f
+        val my = height / 2f - 28f * density
+        val limitX = width / 2f - (20f + 24f * abs(c)) * density
+        val limitY = height / 2f - (20f + 24f * abs(s)) * density
+        val k = minOf(1f, limitX / abs(mx * c + my * s).coerceAtLeast(1f), limitY / abs(my * c - mx * s).coerceAtLeast(1f))
+        val x = mx * k + side * 24f * density
+        val y = my * k
+        return Pair(width / 2f + x * c + y * s, height / 2f - x * s + y * c)
+    }
+
+    private fun lockButtonCenter() = buttonCenter(-1f)
+    private fun visibleButtonCenter() = buttonCenter(1f)
+
+    private fun drawButtonBackground(canvas: Canvas, c: Pair<Float, Float>, active: Boolean) {
+        paint.style = Paint.Style.FILL
+        paint.color = if (active) 0xE62979FF.toInt() else 0xCC333333.toInt()
+        canvas.drawCircle(c.first, c.second, 20f * density, paint)
+    }
+
+    private fun drawPerspectiveButtons(canvas: Canvas) {
+        val d = density
+        // Lock: closed shackle when locked, open shackle otherwise.
+        val l = lockButtonCenter()
+        drawButtonBackground(canvas, l, state.isGuideLocked)
+        var save = canvas.save()
+        canvas.rotate(-rotation, l.first, l.second)
+        stroke(Color.WHITE, 2f)
+        val lift = if (state.isGuideLocked) 0f else 3f * d
+        canvas.drawArc(l.first - 5f * d, l.second - 10f * d - lift, l.first + 5f * d, l.second - lift, 180f, 180f, false, paint)
+        canvas.drawLine(l.first - 5f * d, l.second - 5f * d - lift, l.first - 5f * d, l.second - 1f * d, paint)
+        canvas.drawLine(l.first + 5f * d, l.second - 5f * d - lift, l.first + 5f * d, l.second - 1f * d - lift, paint)
+        paint.style = Paint.Style.FILL
+        canvas.drawRect(l.first - 8f * d, l.second - 1f * d, l.first + 8f * d, l.second + 10f * d, paint)
+
+        canvas.restoreToCount(save)
+
+        // Visibility: an eye, struck through while the guide is hidden.
+        val v = visibleButtonCenter()
+        drawButtonBackground(canvas, v, !state.isGuideVisible)
+        save = canvas.save()
+        canvas.rotate(-rotation, v.first, v.second)
+        stroke(Color.WHITE, 2f)
+        canvas.drawOval(v.first - 11f * d, v.second - 6f * d, v.first + 11f * d, v.second + 6f * d, paint)
+        if (!state.isGuideVisible) canvas.drawLine(v.first - 9f * d, v.second + 9f * d, v.first + 9f * d, v.second - 9f * d, paint)
+        paint.style = Paint.Style.FILL
+        canvas.drawCircle(v.first, v.second, 3f * d, paint)
+        canvas.restoreToCount(save)
     }
 
     // ---- Symmetry rulers ----
